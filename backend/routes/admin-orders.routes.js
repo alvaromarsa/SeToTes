@@ -5,7 +5,7 @@ const { ORDER_STATUSES, ORDER_TRANSITIONS } = require('../config/constants');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
 const { notifyOrderStatusChanged } = require('../services/email/order-notifications');
 const { expireCheckoutSessionIfOpen } = require('../services/payments/stripe');
-const { OrderError, cancelOrderAndRestock, formatOrder } = require('../utils/orders');
+const { OrderError, cancelOrderAndRestock, formatOrder, formatOrderItem } = require('../utils/orders');
 
 const router = express.Router();
 
@@ -78,7 +78,7 @@ router.get('/:id', async (request, response) => {
     }
 
     const itemsResult = await pool.query(
-      `SELECT product_id, product_name, unit_price, quantity,
+      `SELECT product_id, product_name, fabric_name, unit_price, quantity,
               (unit_price * quantity) AS line_total
        FROM order_items
        WHERE order_id = $1
@@ -100,13 +100,7 @@ router.get('/:id', async (request, response) => {
         city: row.shipping_city,
         postalCode: row.shipping_postal_code,
       },
-      items: itemsResult.rows.map((item) => ({
-        productId: item.product_id,
-        name: item.product_name,
-        unitPrice: Number(item.unit_price),
-        quantity: item.quantity,
-        lineTotal: Number(item.line_total),
-      })),
+      items: itemsResult.rows.map(formatOrderItem),
     });
   } catch (error) {
     console.error('Error al consultar el pedido (admin):', error);

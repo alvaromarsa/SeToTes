@@ -1,6 +1,7 @@
 const pool = require('../../db');
 const { frontendUrl } = require('../../config/env');
 const { runInBackground } = require('../../utils/background');
+const { orderLineName } = require('../../utils/orders');
 const { sendEmail } = require('./index');
 const { orderPaidEmail } = require('./templates/order-paid');
 const { NOTIFIED_ORDER_STATUSES, orderStatusEmail } = require('./templates/order-status');
@@ -37,7 +38,7 @@ function notifyOrderPaid(orderId) {
     }
 
     const itemsResult = await pool.query(
-      `SELECT product_name, unit_price, quantity, (unit_price * quantity) AS line_total
+      `SELECT product_name, fabric_name, unit_price, quantity, (unit_price * quantity) AS line_total
        FROM order_items
        WHERE order_id = $1
        ORDER BY id`,
@@ -51,8 +52,9 @@ function notifyOrderPaid(orderId) {
         subtotal: Number(row.subtotal),
         shippingCost: Number(row.shipping_cost),
         total: Number(row.total),
+        // Una línea por línea del pedido: el mismo producto en dos telas son dos líneas
         items: itemsResult.rows.map((item) => ({
-          name: item.product_name,
+          name: orderLineName(item.product_name, item.fabric_name),
           quantity: item.quantity,
           unitPrice: Number(item.unit_price),
           lineTotal: Number(item.line_total),

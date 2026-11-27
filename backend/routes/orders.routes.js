@@ -9,7 +9,8 @@ const {
   isStripeError,
   retrieveCheckoutSession,
 } = require('../services/payments/stripe');
-const { OrderError, cancelOrderAndRestock, formatOrder } = require('../utils/orders');
+const { OrderError, cancelOrderAndRestock, formatOrder, formatOrderItem } = require('../utils/orders');
+const { fabricIssueMessage, hasActiveFabrics, lineFabricIssue } = require('../utils/fabrics');
 const { stockLeftText } = require('../utils/products');
 
 const router = express.Router();
@@ -49,12 +50,16 @@ router.post('/', async (request, response) => {
   try {
     await client.query('BEGIN');
 
+    // Bloquea las líneas y sus productos. El mismo producto puede estar en varias líneas (una
+    // por tela, migración 012): FOR UPDATE OF p lo bloquea una sola vez
     const lines = await client.query(
-      `SELECT p.name, ci.quantity, p.stock, p.is_visible
+      `SELECT ci.product_id, p.name, ci.quantity, p.stock, p.is_visible, p.allows_fabric,
+              ci.fabric_id, f.name AS fabric_name, f.is_active AS fabric_active
        FROM cart_items ci
        JOIN products p ON p.id = ci.product_id
+       LEFT JOIN fabrics f ON f.id = ci.fabric_id
        WHERE ci.user_id = $1
-       ORDER BY p.id
+       ORDER BY p.id, ci.id
        FOR UPDATE OF ci, p`,
       [userId]
     );
@@ -72,11 +77,32 @@ router.post('/', async (request, response) => {
       );
     }
 
+    // Tela obligatoria, activa y coherente con el producto, revalidada aquí (el navegador no manda)
+    const anyActiveFabric = await hasActiveFabrics(client);
     for (const line of lines.rows) {
-      if (line.quantity > line.stock) {
+      const issue = lineFabricIssue(
+        { allowsFabric: line.allows_fabric, fabricId: line.fabric_id, fabricActive: line.fabric_active },
+        anyActiveFabric
+      );
+
+      if (issue) {
+        throw new OrderError(409, fabricIssueMessage(issue, line.name, line.fabric_name));
+      }
+    }
+
+    // Stock por PRODUCTO: la suma de todas sus líneas (todas las telas) frente a su stock
+    const quantityByProduct = new Map();
+    for (const line of lines.rows) {
+      const current = quantityByProduct.get(line.product_id) ?? { name: line.name, stock: line.stock, quantity: 0 };
+      current.quantity += line.quantity;
+      quantityByProduct.set(line.product_id, current);
+    }
+
+    for (const product of quantityByProduct.values()) {
+      if (product.quantity > product.stock) {
         throw new OrderError(
           409,
-          `No hay stock suficiente de "${line.name}": ${stockLeftText(line.stock)}`
+          `No hay stock suficiente de "${product.name}": ${stockLeftText(product.stock)}`
         );
       }
     }
@@ -115,19 +141,28 @@ router.post('/', async (request, response) => {
     const order = orderResult.rows[0];
 
     await client.query(
-      `INSERT INTO order_items (order_id, product_id, product_name, unit_price, quantity)
-       SELECT $1::integer, ci.product_id, p.name, p.price, ci.quantity
+      `INSERT INTO order_items (order_id, product_id, product_name, unit_price, quantity, fabric_id, fabric_name)
+       SELECT $1::integer, ci.product_id, p.name, p.price, ci.quantity, ci.fabric_id, f.name
        FROM cart_items ci
        JOIN products p ON p.id = ci.product_id
-       WHERE ci.user_id = $2`,
+       LEFT JOIN fabrics f ON f.id = ci.fabric_id
+       WHERE ci.user_id = $2
+       ORDER BY ci.id`,
       [order.id, userId]
     );
 
+    // Descuento AGRUPADO por producto (SUM): con dos líneas del mismo producto, un UPDATE ... FROM
+    // cart_items solo aplicaría una de ellas
     await client.query(
       `UPDATE products p
-       SET stock = p.stock - ci.quantity
-       FROM cart_items ci
-       WHERE ci.product_id = p.id AND ci.user_id = $1`,
+       SET stock = p.stock - t.quantity
+       FROM (
+         SELECT product_id, SUM(quantity)::integer AS quantity
+         FROM cart_items
+         WHERE user_id = $1
+         GROUP BY product_id
+       ) t
+       WHERE t.product_id = p.id`,
       [userId]
     );
 
@@ -207,7 +242,7 @@ router.get('/:id', async (request, response) => {
     }
 
     const itemsResult = await pool.query(
-      `SELECT product_id, product_name, unit_price, quantity,
+      `SELECT product_id, product_name, fabric_name, unit_price, quantity,
               (unit_price * quantity) AS line_total
        FROM order_items
        WHERE order_id = $1
@@ -226,13 +261,7 @@ router.get('/:id', async (request, response) => {
         city: row.shipping_city,
         postalCode: row.shipping_postal_code,
       },
-      items: itemsResult.rows.map((item) => ({
-        productId: item.product_id,
-        name: item.product_name,
-        unitPrice: Number(item.unit_price),
-        quantity: item.quantity,
-        lineTotal: Number(item.line_total),
-      })),
+      items: itemsResult.rows.map(formatOrderItem),
     });
   } catch (error) {
     console.error('Error al consultar el pedido:', error);
@@ -298,7 +327,7 @@ router.post('/:id/checkout-session', async (request, response) => {
     }
 
     const itemsResult = await client.query(
-      `SELECT product_name, quantity, (unit_price * 100)::integer AS unit_amount_cents
+      `SELECT product_name, fabric_name, quantity, (unit_price * 100)::integer AS unit_amount_cents
        FROM order_items
        WHERE order_id = $1
        ORDER BY id`,

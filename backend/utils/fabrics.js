@@ -77,7 +77,49 @@ function formatAdminFabric(row) {
   };
 }
 
+// ¿Puede pedirse esta línea de carrito tal como está? Reglas de tela (migración 012), las mismas
+// en el carrito (para avisar) y al crear el pedido (para impedirlo):
+// - 'not-allowed': la línea tiene tela y el producto ya no ofrece elegirla;
+// - 'inactive':    la tela de la línea está desactivada;
+// - 'required':    el producto ofrece telas, hay alguna activa y la línea no tiene;
+// - null:          todo bien (también un producto con telas cuando no queda ninguna activa).
+// line: { allowsFabric, fabricId, fabricActive }; hasActiveFabrics: si hay alguna tela activa
+function lineFabricIssue(line, hasActiveFabrics) {
+  if (line.fabricId !== null) {
+    if (!line.allowsFabric) {
+      return 'not-allowed';
+    }
+
+    return line.fabricActive ? null : 'inactive';
+  }
+
+  return line.allowsFabric && hasActiveFabrics ? 'required' : null;
+}
+
+// Mensaje claro para el cliente (409 al pedir; aviso en el carrito)
+function fabricIssueMessage(issue, productName, fabricName) {
+  switch (issue) {
+    case 'not-allowed':
+      return `"${productName}" ya no se vende con tela. Quítalo del carrito y vuelve a añadirlo.`;
+    case 'inactive':
+      return `La tela «${fabricName}» de "${productName}" ya no está disponible. Quítalo del carrito y vuelve a añadirlo con otra tela.`;
+    case 'required':
+      return `"${productName}" necesita una tela. Quítalo del carrito y vuelve a añadirlo eligiendo una.`;
+    default:
+      return '';
+  }
+}
+
+// ¿Hay alguna tela activa? (db: el pool o el cliente de una transacción)
+async function hasActiveFabrics(db) {
+  const result = await db.query('SELECT EXISTS (SELECT 1 FROM fabrics WHERE is_active) AS has_active');
+  return result.rows[0].has_active;
+}
+
 module.exports = {
+  lineFabricIssue,
+  fabricIssueMessage,
+  hasActiveFabrics,
   FABRIC_NAME_MIN_LENGTH,
   FABRIC_NAME_MAX_LENGTH,
   parseFabricName,

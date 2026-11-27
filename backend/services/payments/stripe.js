@@ -2,6 +2,7 @@ const Stripe = require('stripe');
 
 const { frontendUrl, stripe: stripeConfig } = require('../../config/env');
 const { CHECKOUT_SESSION_TTL_MINUTES } = require('../../config/constants');
+const { orderLineName } = require('../../utils/orders');
 
 // Cliente único del SDK oficial. Sin apiVersion: se usa la que fija el SDK instalado
 // (stripe@23.0.1 → 2026-09-30.endive), así el SDK y la API siempre coinciden.
@@ -19,13 +20,15 @@ function isStripeError(error) {
 
 // Líneas para Stripe desde el snapshot del pedido. Los importes ya llegan en céntimos
 // enteros calculados en SQL ((unit_price * 100)::integer): ningún precio pasa por coma flotante.
+// Una línea de Stripe por línea del pedido (no se agrupa por producto): el mismo producto en dos
+// telas son dos líneas, cada una con «— Tela: X» en el nombre (items: product_name, fabric_name)
 function toLineItems(items, shippingCents) {
   const lineItems = items.map((item) => ({
     quantity: item.quantity,
     price_data: {
       currency: 'eur',
       unit_amount: item.unit_amount_cents,
-      product_data: { name: item.product_name },
+      product_data: { name: orderLineName(item.product_name, item.fabric_name) },
     },
   }));
 

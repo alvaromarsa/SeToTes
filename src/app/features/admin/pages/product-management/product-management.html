@@ -118,6 +118,9 @@
           [showError]="formUtils.isValidField(productForm, 'category')"
         />
 
+        <!-- Componente aparte, con su propio CSS: product-management.css está al límite -->
+        <app-fabric-toggle [control]="productForm.controls.allowsFabric" />
+
         <div class="product-form__field">
           <label for="description">Descripción (opcional)</label>
           <!-- Texto plano: la tienda lo muestra tal cual, sin interpretar HTML -->

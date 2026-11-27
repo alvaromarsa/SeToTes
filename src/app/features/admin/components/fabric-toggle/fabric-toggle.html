@@ -1,0 +1,20 @@
+<div class="fabric-toggle">
+  <label class="fabric-toggle__label" for="allows-fabric">
+    <input
+      id="allows-fabric"
+      type="checkbox"
+      [formControl]="control()"
+      [attr.aria-describedby]="'allows-fabric-hint' + (noActiveFabrics() ? ' allows-fabric-warning' : '')"
+    >
+    Se puede elegir tela
+  </label>
+  <small id="allows-fabric-hint" class="fabric-toggle__hint">
+    El cliente elegirá una de las telas activas al añadirlo al carrito. No cambia el precio ni el stock.
+  </small>
+  @if (noActiveFabrics()) {
+    <small id="allows-fabric-warning" class="fabric-toggle__warning">
+      Ahora no hay ninguna tela activa: el selector no se mostrará en la tienda hasta que
+      <a routerLink="/adminpanel/fabrics">crees o actives alguna</a>.
+    </small>
+  }
+</div>

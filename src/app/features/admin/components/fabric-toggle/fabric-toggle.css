@@ -1,0 +1,53 @@
+/* Mismo aspecto que los campos del formulario de productos (product-management.css) */
+.fabric-toggle {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.fabric-toggle__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 44px;
+  color: #292522;
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.fabric-toggle__label input {
+  width: 1.2rem;
+  height: 1.2rem;
+  accent-color: var(--color-red);
+}
+
+.fabric-toggle__label input:focus-visible {
+  outline: 3px solid #111827;
+  outline-offset: 2px;
+}
+
+.fabric-toggle__hint,
+.fabric-toggle__warning {
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+.fabric-toggle__hint {
+  color: #6b625d;
+}
+
+.fabric-toggle__warning {
+  color: #7a4b00;
+}
+
+/* Enlace dentro de un texto: subrayado, con foco visible */
+.fabric-toggle__warning a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.fabric-toggle__warning a:focus-visible {
+  outline: 3px solid #111827;
+  outline-offset: 2px;
+}

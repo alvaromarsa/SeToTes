@@ -13,6 +13,8 @@ export interface Product {
   color: string | null;
   // Slug de la categoría (tabla categories; nombre y orden en CategoryService)
   category: string;
+  // Se puede elegir tela (migración 012): la tienda ofrece las telas activas (FabricService)
+  allowsFabric: boolean;
   images: ProductImage[];
   mainImage: ProductMainImage | null;
 }
@@ -28,7 +30,7 @@ export interface DetailedProduct extends Product {
 
 // Datos que el formulario del admin envía al crear o editar (las imágenes van aparte).
 // Una descripción vacía la guarda el servidor como null
-export type ProductInput = Pick<Product, 'name' | 'price' | 'stock' | 'color' | 'category'> & {
+export type ProductInput = Pick<Product, 'name' | 'price' | 'stock' | 'color' | 'category' | 'allowsFabric'> & {
   description: string;
 };
 

@@ -42,6 +42,13 @@ export const ADMIN_ROUTES: Routes = [
       ),
   },
   {
+    path: 'fabrics',
+    loadComponent: () =>
+      import('./pages/fabric-management/fabric-management').then(
+        (m) => m.FabricManagement,
+      ),
+  },
+  {
     path: 'orders/:id',
     loadComponent: () =>
       import('./pages/order-management-detail/order-management-detail').then(

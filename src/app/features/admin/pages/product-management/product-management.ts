@@ -21,6 +21,7 @@ import { CategoryService } from '@core/services/category.service';
 import { PRODUCT_DESCRIPTION_MAX_LENGTH, ProductService } from '@core/services/product.service';
 import { getErrorMessage } from '@core/utils/http-error-message';
 import { CategoryPicker } from '@features/admin/components/category-picker/category-picker';
+import { FabricToggle } from '@features/admin/components/fabric-toggle/fabric-toggle';
 import { ProductImageManager } from '@features/admin/components/product-image-manager/product-image-manager';
 import { VisibilitySwitch } from '@features/admin/components/visibility-switch/visibility-switch';
 import { FormUtils } from '@shared/utils/form-utils';
@@ -32,7 +33,7 @@ type StatusFilter = 'all' | 'visible' | 'hidden';
 
 @Component({
   selector: 'app-product-management',
-  imports: [ReactiveFormsModule, RouterLink, CurrencyPipe, CategoryPicker, ProductImageManager, VisibilitySwitch],
+  imports: [ReactiveFormsModule, RouterLink, CurrencyPipe, CategoryPicker, FabricToggle, ProductImageManager, VisibilitySwitch],
   templateUrl: './product-management.html',
   styleUrl: './product-management.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -115,6 +116,8 @@ export class ProductManagement implements OnInit {
     category: ['', [Validators.required]],
     // Texto plano opcional (saltos de línea permitidos)
     description: ['', [plainTextLength({ max: PRODUCT_DESCRIPTION_MAX_LENGTH })]],
+    // «Se puede elegir tela» (desactivada por defecto)
+    allowsFabric: [false],
   });
 
   // Mismo recuento que el servidor (caracteres, sin los espacios de los extremos)
@@ -342,6 +345,7 @@ export class ProductManagement implements OnInit {
       // El slug actual: el selector solo tiene esos (y es el que acepta el servidor)
       category: this.categoryService.currentSlug(product.category),
       description: product.description ?? '',
+      allowsFabric: product.allowsFabric,
     });
   }
 

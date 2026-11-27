@@ -47,6 +47,8 @@ export interface OrderSummary extends OrderResponse {
 export interface OrderItem {
   productId: number;
   name: string;
+  // Copia del nombre de la tela elegida al pedir (null si la línea no tenía tela)
+  fabricName: string | null;
   unitPrice: number;
   quantity: number;
   lineTotal: number;

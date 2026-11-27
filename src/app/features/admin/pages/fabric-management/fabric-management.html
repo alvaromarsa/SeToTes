@@ -1,0 +1,223 @@
+<main class="fabric-admin">
+  <header class="fabric-admin__header">
+    <a class="fabric-admin__back" routerLink="/adminpanel">
+      <span aria-hidden="true">←</span> Volver al panel
+    </a>
+    <h1>Telas</h1>
+    <p>La tela no cambia el precio ni el stock. Se ofrece en los productos que marques con «Se puede elegir tela».</p>
+  </header>
+
+  <form class="fabric-admin__card" [formGroup]="createForm" (ngSubmit)="onCreate()">
+    <h2>Nueva tela</h2>
+
+    <div class="fabric-admin__field">
+      <label for="fabric-name">Nombre</label>
+      <input
+        #nameInput
+        id="fabric-name"
+        type="text"
+        formControlName="name"
+        autocomplete="off"
+        [attr.maxlength]="nameMaxLength"
+        [attr.aria-invalid]="createError() || formUtils.isValidField(createForm, 'name') ? 'true' : null"
+        [attr.aria-describedby]="
+          'fabric-name-hint' + (createError() || formUtils.isValidField(createForm, 'name') ? ' fabric-name-error' : '')
+        "
+      >
+      <small id="fabric-name-hint">De 2 a {{ nameMaxLength }} caracteres.</small>
+      @if (createError()) {
+        <small id="fabric-name-error" class="fabric-admin__error">{{ createError() }}</small>
+      } @else if (formUtils.isValidField(createForm, 'name')) {
+        <small id="fabric-name-error" class="fabric-admin__error">{{ formUtils.getFieldError(createForm, 'name') }}</small>
+      }
+    </div>
+
+    <div class="fabric-admin__field">
+      <label for="fabric-photo">Foto</label>
+      <input
+        #photoInput
+        id="fabric-photo"
+        type="file"
+        [attr.accept]="acceptedTypes"
+        [attr.aria-invalid]="photoErrorMessage() ? 'true' : null"
+        [attr.aria-describedby]="'fabric-photo-hint' + (photoErrorMessage() ? ' fabric-photo-error' : '')"
+        (change)="onPhotoSelected(photoInput)"
+      >
+      <small id="fabric-photo-hint">JPEG, PNG o WebP de {{ photoMaxMb }} MB como máximo. En la tienda se verá recortada en un círculo.</small>
+      @if (photoErrorMessage()) {
+        <small id="fabric-photo-error" class="fabric-admin__error">{{ photoErrorMessage() }}</small>
+      }
+      @if (previewUrl(); as url) {
+        <!-- Vista previa local (blob:): solo decorativa, el nombre está en el campo de arriba -->
+        <img class="fabric-admin__preview" [src]="url" alt="" width="96" height="96">
+      }
+    </div>
+
+    <button type="submit" [disabled]="isCreating()">{{ isCreating() ? 'Creando…' : 'Crear tela' }}</button>
+
+    <!-- Siempre presente (aunque vacío) para que los lectores de pantalla anuncien el éxito -->
+    <p class="fabric-admin__success" role="status">{{ createMessage() }}</p>
+  </form>
+
+  <section class="fabric-admin__card" aria-labelledby="fabric-list-title">
+    <!-- tabindex="-1": recibe el foco al borrar la última tela -->
+    <h2 #listHeading id="fabric-list-title" tabindex="-1">Telas actuales</h2>
+
+    @if (status() === 'loading') {
+      <p role="status">Cargando telas…</p>
+    } @else if (status() === 'error') {
+      <p class="fabric-admin__error" role="alert">No se pudieron cargar las telas. Recarga la página.</p>
+    } @else {
+      @if (fabrics().length === 0) {
+        <p class="fabric-admin__note">Todavía no hay telas.</p>
+      }
+
+      <!-- En el orden en que se ofrecen en la tienda -->
+      <ol class="fabric-admin__list">
+        @for (fabric of fabrics(); track fabric.id; let first = $first, last = $last) {
+          <li class="fabric-admin__row">
+            <!-- La miniatura es decorativa: el nombre está al lado en texto -->
+            <img class="fabric-admin__swatch" [src]="fabric.imageUrl" alt="" width="48" height="48" loading="lazy">
+
+            @if (editingId() === fabric.id) {
+              <!-- Enter guarda (submit); Escape cancela -->
+              <form
+                class="fabric-admin__rename"
+                [formGroup]="renameForm"
+                (ngSubmit)="saveRename(fabric)"
+                (keydown.escape)="cancelRename(fabric)"
+              >
+                <label class="sr-only" [for]="'rename-' + fabric.id">Nuevo nombre de {{ fabric.name }}</label>
+                <input
+                  #renameInput
+                  type="text"
+                  autocomplete="off"
+                  [id]="'rename-' + fabric.id"
+                  formControlName="name"
+                  [attr.maxlength]="nameMaxLength"
+                  [attr.aria-invalid]="renameError() ? 'true' : null"
+                  [attr.aria-describedby]="renameError() ? 'rename-error-' + fabric.id : null"
+                >
+                @if (renameError()) {
+                  <p class="fabric-admin__error" role="alert" [id]="'rename-error-' + fabric.id">{{ renameError() }}</p>
+                }
+                <div class="fabric-admin__actions">
+                  <button type="submit" [disabled]="isBusy()">{{ busyId() === fabric.id ? 'Guardando…' : 'Guardar' }}</button>
+                  <button class="fabric-admin__secondary" type="button" [disabled]="isBusy()" (click)="cancelRename(fabric)">Cancelar</button>
+                </div>
+              </form>
+            } @else {
+              <div class="fabric-admin__info">
+                <span class="fabric-admin__name">{{ fabric.name }}</span>
+                <!-- Estado en texto (no solo color) -->
+                <span class="fabric-admin__state" [class.fabric-admin__state--off]="!fabric.isActive">
+                  {{ fabric.isActive ? 'Activa' : 'Desactivada' }}
+                </span>
+                @if (fabric.cartCount > 0) {
+                  <span class="fabric-admin__note">{{ cartCountLabel(fabric.cartCount) }}</span>
+                }
+              </div>
+
+              <div class="fabric-admin__actions">
+                <button
+                  #rowButton
+                  class="fabric-admin__secondary fabric-admin__icon"
+                  type="button"
+                  data-action="up"
+                  [attr.data-fabric-id]="fabric.id"
+                  [attr.aria-label]="'Subir ' + fabric.name"
+                  [disabled]="isBusy() || first"
+                  (click)="move(fabric, -1)"
+                ><span aria-hidden="true">↑</span></button>
+                <button
+                  #rowButton
+                  class="fabric-admin__secondary fabric-admin__icon"
+                  type="button"
+                  data-action="down"
+                  [attr.data-fabric-id]="fabric.id"
+                  [attr.aria-label]="'Bajar ' + fabric.name"
+                  [disabled]="isBusy() || last"
+                  (click)="move(fabric, 1)"
+                ><span aria-hidden="true">↓</span></button>
+                <button
+                  #rowButton
+                  class="fabric-admin__secondary"
+                  type="button"
+                  data-action="rename"
+                  [attr.data-fabric-id]="fabric.id"
+                  [attr.aria-label]="'Renombrar ' + fabric.name"
+                  [disabled]="isBusy()"
+                  (click)="startRename(fabric)"
+                >Renombrar</button>
+                <!-- Selector de archivo oculto: lo abre el botón «Cambiar foto» -->
+                <input
+                  #rowPhotoInput
+                  class="sr-only"
+                  type="file"
+                  tabindex="-1"
+                  aria-hidden="true"
+                  [attr.accept]="acceptedTypes"
+                  [attr.data-fabric-id]="fabric.id"
+                  (change)="onRowPhotoSelected(fabric, rowPhotoInput)"
+                >
+                <button
+                  #rowButton
+                  class="fabric-admin__secondary"
+                  type="button"
+                  data-action="photo"
+                  [attr.data-fabric-id]="fabric.id"
+                  [attr.aria-label]="'Cambiar la foto de ' + fabric.name"
+                  [disabled]="isBusy()"
+                  (click)="pickPhoto(fabric)"
+                >{{ busyId() === fabric.id && busyAction() === 'photo' ? 'Guardando…' : 'Cambiar foto' }}</button>
+                <button
+                  #rowButton
+                  class="fabric-admin__secondary"
+                  type="button"
+                  data-action="toggle"
+                  [attr.data-fabric-id]="fabric.id"
+                  [attr.aria-label]="(fabric.isActive ? 'Desactivar ' : 'Activar ') + fabric.name"
+                  [disabled]="isBusy()"
+                  (click)="toggleActive(fabric)"
+                >{{ fabric.isActive ? 'Desactivar' : 'Activar' }}</button>
+                <button
+                  #rowButton
+                  #deleteButton
+                  class="fabric-admin__secondary"
+                  type="button"
+                  data-action="delete"
+                  [attr.data-fabric-id]="fabric.id"
+                  [attr.aria-label]="'Borrar ' + fabric.name"
+                  [attr.aria-describedby]="rowNotice()?.fabricId === fabric.id ? 'fabric-notice-' + fabric.id : null"
+                  [disabled]="isBusy()"
+                  (click)="askDelete(fabric, deleteButton)"
+                >Borrar</button>
+              </div>
+            }
+
+            @if (rowNotice(); as notice) {
+              @if (notice.fabricId === fabric.id) {
+                <p class="fabric-admin__error fabric-admin__notice" role="alert" [id]="'fabric-notice-' + fabric.id">
+                  {{ notice.message }}
+                </p>
+              }
+            }
+          </li>
+        }
+      </ol>
+
+      <!-- Siempre presente (aunque vacío) para que los lectores de pantalla anuncien el cambio -->
+      <p class="fabric-admin__success" role="status">{{ listMessage() }}</p>
+    }
+  </section>
+
+  <app-confirm-dialog
+    [title]="deleteDialogTitle()"
+    message="Esta acción no se puede deshacer. Los pedidos que ya la tienen conservan su nombre."
+    confirmLabel="Borrar"
+    cancelLabel="Cancelar"
+    [danger]="true"
+    (confirmed)="onDeleteConfirmed()"
+    (cancelled)="onDeleteCancelled()"
+  />
+</main>

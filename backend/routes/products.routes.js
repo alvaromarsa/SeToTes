@@ -26,6 +26,12 @@ function isCategoryLeafError(error) {
   return error.code === '23514' && error.constraint === 'products_category_leaf';
 }
 
+// «Se puede elegir tela» (migración 012) del cuerpo de POST/PUT: booleano u omitido (undefined:
+// en el POST, false; en el PUT, se conserva el valor que había). Devuelve el valor o null si no vale
+function parseAllowsFabric(value) {
+  return value === undefined || typeof value === 'boolean' ? value : null;
+}
+
 // Mensaje del 400 según getProductCategoryStatus ('' si la categoría vale)
 function productCategoryError(status) {
   if (status === 'missing') {
@@ -119,7 +125,7 @@ router.get('/', async (request, response) => {
 
   try {
     const result = await pool.query(
-      `SELECT p.id, p.name, p.price, p.stock, p.color, p.category, ${PRODUCT_IMAGES_SQL}
+      `SELECT p.id, p.name, p.price, p.stock, p.color, p.category, p.allows_fabric, ${PRODUCT_IMAGES_SQL}
        FROM products p
        WHERE p.is_visible ${categoryFilter}
        ORDER BY ${orderBy}
@@ -147,7 +153,7 @@ router.get('/:id', async (request, response) => {
 
   try {
     const result = await pool.query(
-      `SELECT p.id, p.name, p.price, p.stock, p.color, p.category, p.description, ${PRODUCT_IMAGES_SQL}
+      `SELECT p.id, p.name, p.price, p.stock, p.color, p.category, p.allows_fabric, p.description, ${PRODUCT_IMAGES_SQL}
        FROM products p
        WHERE p.id = $1 AND p.is_visible`,
       [productId]
@@ -171,6 +177,7 @@ router.get('/:id', async (request, response) => {
 router.post('/', requireAuth, requireAdmin, async (request, response) => {
   const { name, price, stock, color, category } = request.body ?? {};
   const description = parseDescription(request.body?.description);
+  const allowsFabric = parseAllowsFabric(request.body?.allowsFabric);
 
   if (
     typeof name !== 'string' ||
@@ -181,7 +188,8 @@ router.post('/', requireAuth, requireAdmin, async (request, response) => {
     price < 0 ||
     !Number.isInteger(stock) ||
     stock < 0 ||
-    (color !== undefined && color !== null && typeof color !== 'string')
+    (color !== undefined && color !== null && typeof color !== 'string') ||
+    allowsFabric === null
   ) {
     return response.status(400).json({
       message: 'Los datos del producto no son válidos',
@@ -200,10 +208,10 @@ router.post('/', requireAuth, requireAdmin, async (request, response) => {
     }
 
     const result = await pool.query(
-      `INSERT INTO products (name, price, stock, color, category, description, is_visible)
-       VALUES ($1, $2, $3, $4, $5, $6, false)
-       RETURNING id, name, price, stock, color, category, description, is_visible`,
-      [name.trim(), price, stock, color ?? null, category, description.value]
+      `INSERT INTO products (name, price, stock, color, category, description, allows_fabric, is_visible)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, false)
+       RETURNING id, name, price, stock, color, category, description, allows_fabric, is_visible`,
+      [name.trim(), price, stock, color ?? null, category, description.value, allowsFabric ?? false]
     );
 
     // Solo lo usa el admin: formato de administración. Recién creado: oculto y sin imágenes
@@ -230,6 +238,7 @@ router.put('/:id', requireAuth, requireAdmin, async (request, response) => {
   const productId = Number(request.params.id);
   const { name, price, stock, color, category } = request.body ?? {};
   const description = parseDescription(request.body?.description);
+  const allowsFabric = parseAllowsFabric(request.body?.allowsFabric);
 
   if (
     !Number.isInteger(productId) ||
@@ -242,7 +251,8 @@ router.put('/:id', requireAuth, requireAdmin, async (request, response) => {
     price < 0 ||
     !Number.isInteger(stock) ||
     stock < 0 ||
-    (color !== undefined && color !== null && typeof color !== 'string')
+    (color !== undefined && color !== null && typeof color !== 'string') ||
+    allowsFabric === null
   ) {
     return response.status(400).json({
       message: 'Los datos del producto no son válidos',
@@ -260,14 +270,25 @@ router.put('/:id', requireAuth, requireAdmin, async (request, response) => {
       return response.status(400).json({ message: categoryError });
     }
 
-    // Si no se envía description, se conserva la que había ($8 = false)
+    // Si no se envía description, se conserva la que había ($8 = false); igual allowsFabric ($9 null)
     const result = await pool.query(
       `UPDATE products AS p
        SET name = $1, price = $2, stock = $3, color = $4, category = $5,
-           description = CASE WHEN $8::boolean THEN $7 ELSE p.description END
+           description = CASE WHEN $8::boolean THEN $7 ELSE p.description END,
+           allows_fabric = COALESCE($9::boolean, p.allows_fabric)
        WHERE p.id = $6
-       RETURNING p.id, p.name, p.price, p.stock, p.color, p.category, p.description, p.is_visible, ${PRODUCT_IMAGES_SQL}`,
-      [name.trim(), price, stock, color ?? null, category, productId, description.value, description.provided]
+       RETURNING p.id, p.name, p.price, p.stock, p.color, p.category, p.allows_fabric, p.description, p.is_visible, ${PRODUCT_IMAGES_SQL}`,
+      [
+        name.trim(),
+        price,
+        stock,
+        color ?? null,
+        category,
+        productId,
+        description.value,
+        description.provided,
+        allowsFabric ?? null,
+      ]
     );
 
     if (result.rows.length === 0) {

@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 5qujxLvpOh3KcC2lR9PiznCg6gxEfbWAxsc91Fo2OorL9d0TQyBtZz8JDz9iMrL
+\restrict fMrSjwpYWhhmGVXaSneiCri3W2v1zt28zCh2ayJkN6Ind45r6Lo7dxaGjzmZpFd
 
 -- Dumped from database version 16.15
 -- Dumped by pg_dump version 16.15
@@ -143,7 +143,23 @@ CREATE TABLE public.cart_items (
     quantity integer NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    id integer NOT NULL,
+    fabric_id integer,
     CONSTRAINT cart_items_quantity_check CHECK ((quantity > 0))
+);
+
+
+--
+-- Name: cart_items_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.cart_items ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.cart_items_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
 );
 
 
@@ -203,6 +219,37 @@ CREATE TABLE public.category_slugs (
 
 
 --
+-- Name: fabrics; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.fabrics (
+    id integer NOT NULL,
+    name text NOT NULL,
+    name_key text NOT NULL,
+    file_key uuid NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    "position" integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT fabrics_name_key_format_check CHECK (((name_key ~ '^[a-z0-9]+(-[a-z0-9]+)*$'::text) AND (char_length(name_key) <= 60))),
+    CONSTRAINT fabrics_name_length_check CHECK (((char_length(name) >= 2) AND (char_length(name) <= 40)))
+);
+
+
+--
+-- Name: fabrics_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.fabrics ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.fabrics_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: order_items; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -213,6 +260,9 @@ CREATE TABLE public.order_items (
     product_name text NOT NULL,
     unit_price numeric(10,2) NOT NULL,
     quantity integer NOT NULL,
+    fabric_id integer,
+    fabric_name text,
+    CONSTRAINT order_items_fabric_copy_check CHECK (((fabric_id IS NULL) OR (fabric_name IS NOT NULL))),
     CONSTRAINT order_items_quantity_check CHECK ((quantity > 0)),
     CONSTRAINT order_items_unit_price_check CHECK ((unit_price >= (0)::numeric))
 );
@@ -344,6 +394,7 @@ CREATE TABLE public.products (
     is_visible boolean DEFAULT false NOT NULL,
     description text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    allows_fabric boolean DEFAULT false NOT NULL,
     CONSTRAINT products_description_length_check CHECK ((char_length(description) <= 2000)),
     CONSTRAINT products_price_check CHECK ((price >= (0)::numeric)),
     CONSTRAINT products_stock_check CHECK ((stock >= 0))
@@ -434,6 +485,14 @@ ALTER TABLE ONLY public.admin_audit_log
 
 
 --
+-- Name: cart_items cart_items_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cart_items
+    ADD CONSTRAINT cart_items_id_key UNIQUE (id);
+
+
+--
 -- Name: cart_items cart_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -479,6 +538,30 @@ ALTER TABLE ONLY public.categories
 
 ALTER TABLE ONLY public.category_slugs
     ADD CONSTRAINT category_slugs_pkey PRIMARY KEY (slug);
+
+
+--
+-- Name: fabrics fabrics_file_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fabrics
+    ADD CONSTRAINT fabrics_file_key_key UNIQUE (file_key);
+
+
+--
+-- Name: fabrics fabrics_name_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fabrics
+    ADD CONSTRAINT fabrics_name_key_key UNIQUE (name_key);
+
+
+--
+-- Name: fabrics fabrics_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fabrics
+    ADD CONSTRAINT fabrics_pkey PRIMARY KEY (id);
 
 
 --
@@ -585,6 +668,20 @@ CREATE INDEX admin_audit_log_target_user_id_idx ON public.admin_audit_log USING 
 
 
 --
+-- Name: cart_items_fabric_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX cart_items_fabric_id_idx ON public.cart_items USING btree (fabric_id);
+
+
+--
+-- Name: cart_items_user_product_fabric_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX cart_items_user_product_fabric_key ON public.cart_items USING btree (user_id, product_id, fabric_id) NULLS NOT DISTINCT;
+
+
+--
 -- Name: categories_parent_id_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -596,6 +693,20 @@ CREATE INDEX categories_parent_id_idx ON public.categories USING btree (parent_i
 --
 
 CREATE INDEX category_slugs_category_id_idx ON public.category_slugs USING btree (category_id);
+
+
+--
+-- Name: fabrics_position_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX fabrics_position_idx ON public.fabrics USING btree ("position", id);
+
+
+--
+-- Name: order_items_fabric_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX order_items_fabric_id_idx ON public.order_items USING btree (fabric_id);
 
 
 --
@@ -669,6 +780,14 @@ CREATE TRIGGER products_category_leaf BEFORE INSERT OR UPDATE OF category ON pub
 
 
 --
+-- Name: cart_items cart_items_fabric_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cart_items
+    ADD CONSTRAINT cart_items_fabric_id_fkey FOREIGN KEY (fabric_id) REFERENCES public.fabrics(id) ON DELETE RESTRICT;
+
+
+--
 -- Name: cart_items cart_items_product_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -698,6 +817,14 @@ ALTER TABLE ONLY public.categories
 
 ALTER TABLE ONLY public.category_slugs
     ADD CONSTRAINT category_slugs_category_id_fkey FOREIGN KEY (category_id) REFERENCES public.categories(id) ON DELETE CASCADE;
+
+
+--
+-- Name: order_items order_items_fabric_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.order_items
+    ADD CONSTRAINT order_items_fabric_id_fkey FOREIGN KEY (fabric_id) REFERENCES public.fabrics(id) ON DELETE SET NULL;
 
 
 --
@@ -752,5 +879,5 @@ ALTER TABLE ONLY public.products
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 5qujxLvpOh3KcC2lR9PiznCg6gxEfbWAxsc91Fo2OorL9d0TQyBtZz8JDz9iMrL
+\unrestrict fMrSjwpYWhhmGVXaSneiCri3W2v1zt28zCh2ayJkN6Ind45r6Lo7dxaGjzmZpFd
 

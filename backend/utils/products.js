@@ -33,6 +33,8 @@ function formatProduct(row) {
     stock: row.stock,
     color: row.color,
     category: row.category,
+    // Se puede elegir tela (migración 012). Las telas activas salen de GET /api/fabrics
+    allowsFabric: row.allows_fabric,
     images,
     mainImage: images.length > 0
       ? { largeUrl: images[0].largeUrl, cardUrl: images[0].cardUrl }

@@ -21,11 +21,9 @@ class ImageError extends Error {
   }
 }
 
-// Detecta el formato por el contenido (no por la extensión ni el mimetype del cliente)
-// y devuelve las variantes WebP. Sin keepMetadata/withMetadata, sharp no copia
-// EXIF, GPS ni ningún otro metadato a la salida.
-async function processProductImage(buffer) {
-  const options = { limitInputPixels: MAX_INPUT_PIXELS };
+// Detecta el formato por el contenido (no por la extensión ni el mimetype del cliente) y
+// comprueba el tamaño. Lanza ImageError con un mensaje para el usuario si no vale
+async function validateImage(buffer, options) {
   let metadata;
 
   try {
@@ -43,6 +41,13 @@ async function processProductImage(buffer) {
   if (!metadata.width || !metadata.height || metadata.width * metadata.height > MAX_INPUT_PIXELS) {
     throw new ImageError(TOO_MANY_PIXELS_MESSAGE);
   }
+}
+
+// Devuelve las variantes WebP de una foto de producto. Sin keepMetadata/withMetadata, sharp no
+// copia EXIF, GPS ni ningún otro metadato a la salida.
+async function processProductImage(buffer) {
+  const options = { limitInputPixels: MAX_INPUT_PIXELS };
+  await validateImage(buffer, options);
 
   const variants = {};
 
@@ -63,4 +68,24 @@ async function processProductImage(buffer) {
   return variants;
 }
 
-module.exports = { ImageError, processProductImage };
+// Foto de una tela (migración 012): UNA sola versión cuadrada de FABRIC_PHOTO_SIZE px, recortada
+// al centro (la tienda la muestra en un círculo). Mismas comprobaciones que las de producto
+const FABRIC_PHOTO_SIZE = 400;
+
+async function processFabricPhoto(buffer) {
+  const options = { limitInputPixels: MAX_INPUT_PIXELS };
+  await validateImage(buffer, options);
+
+  try {
+    return await sharp(buffer, options)
+      .rotate()
+      .resize({ width: FABRIC_PHOTO_SIZE, height: FABRIC_PHOTO_SIZE, fit: 'cover', position: 'centre' })
+      .webp({ quality: WEBP_QUALITY })
+      .toBuffer();
+  } catch (error) {
+    console.error('Error al procesar la foto de una tela:', error.message);
+    throw new ImageError('No se pudo procesar la foto');
+  }
+}
+
+module.exports = { ImageError, processProductImage, processFabricPhoto, FABRIC_PHOTO_SIZE };

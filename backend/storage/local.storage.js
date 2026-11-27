@@ -22,10 +22,11 @@ async function save(key, variant, buffer) {
   }
 }
 
-// Borra todas las variantes; no falla si alguna ya no existe
-async function remove(key) {
+// Borra todas las variantes (las de producto por defecto; las fotos de telas pasan las suyas);
+// no falla si alguna ya no existe
+async function remove(key, variants = VARIANTS) {
   try {
-    await Promise.all(VARIANTS.map((variant) => fs.rm(filePath(key, variant), { force: true })));
+    await Promise.all(variants.map((variant) => fs.rm(filePath(key, variant), { force: true })));
   } catch (error) {
     throw new StorageError('No se pudo borrar la imagen del disco', error);
   }

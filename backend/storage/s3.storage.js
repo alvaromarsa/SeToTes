@@ -51,10 +51,11 @@ async function save(key, variant, buffer) {
 
 // Borra todas las variantes. DeleteObject de S3 no falla si el objeto no existe.
 // Dos DeleteObject en lugar de un DeleteObjects: este último no lo admiten igual todos los proveedores
-async function remove(key) {
+// (las de producto por defecto; las fotos de telas pasan las suyas)
+async function remove(key, variants = VARIANTS) {
   try {
     await Promise.all(
-      VARIANTS.map((variant) =>
+      variants.map((variant) =>
         client.send(new DeleteObjectCommand({ Bucket: s3.bucket, Key: objectKey(key, variant) }))
       )
     );

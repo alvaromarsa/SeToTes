@@ -25,7 +25,8 @@
       </div>
 
       <div class="cart-panel__items">
-        @for (item of cart.items; track item.productId) {
+        <!-- Una línea por producto y tela: el mismo producto puede salir dos veces -->
+        @for (item of cart.items; track item.lineId) {
           <article class="cart-panel__item">
             <ng-template #thumb>
               @if (item.mainImage; as mainImage) {
@@ -52,18 +53,29 @@
                   {{ item.name }}
                 }
               </h3>
+              <!-- Tela de la línea, con su miniatura (decorativa: el nombre va en texto). Utilidades de Tailwind: el CSS de este componente va justo -->
+              @if (item.fabric; as fabric) {
+                <p class="m-0 mb-1 flex items-center gap-2 text-sm">
+                  <img class="size-6 shrink-0 rounded-full object-cover" [src]="fabric.imageUrl" alt="" width="24" height="24" loading="lazy">
+                  Tela: {{ fabric.name }}
+                </p>
+              }
               @if (!item.isAvailable) {
                 <span class="cart-panel__unavailable">No disponible</span>
               } @else if (item.stock === 0) {
                 <span class="cart-panel__unavailable">Agotado</span>
               }
+              <!-- Problema de tela (desactivada, ya no se ofrece…): solo se puede bajar o quitar -->
+              @if (item.fabricIssueMessage) {
+                <p class="cart-panel__notice" [id]="'cart-fabric-' + item.lineId">{{ item.fabricIssueMessage }}</p>
+              }
 
               <div class="cart-panel__quantity">
-                <!-- Agotado: sin "−" ni "+", solo "Quitar" -->
-                @if (item.stock > 0) {
+                <!-- Nada disponible para esta línea: sin "−" ni "+", solo "Quitar" -->
+                @if (available(item) > 0) {
                   <button
                     type="button"
-                    [attr.aria-label]="item.quantity > item.stock ? 'Bajar a ' + item.stock + (item.stock === 1 ? ' unidad' : ' unidades') + ', el máximo disponible' : 'Quitar una unidad'"
+                    [attr.aria-label]="item.quantity > available(item) ? 'Bajar a ' + available(item) + (available(item) === 1 ? ' unidad' : ' unidades') + ', el máximo disponible' : 'Quitar una unidad'"
                     [disabled]="isUpdating || decreaseTarget(item) < 1"
                     (click)="decrease(item)"
                   >
@@ -71,12 +83,12 @@
                   </button>
                 }
                 <span>{{ item.quantity }}</span>
-                @if (item.isAvailable && item.stock > 0) {
+                @if (canIncrease(item)) {
                   <button
                     type="button"
                     aria-label="Añadir una unidad"
-                    [disabled]="isUpdating || item.quantity >= item.stock"
-                    [attr.aria-describedby]="item.quantity >= item.stock ? 'cart-max-' + item.productId : null"
+                    [disabled]="isUpdating || item.quantity >= available(item)"
+                    [attr.aria-describedby]="item.quantity >= available(item) ? 'cart-max-' + item.lineId : null"
                     (click)="increase(item)"
                   >
                     +
@@ -93,12 +105,12 @@
               </div>
 
               <!-- Explica por qué el botón + está desactivado; se recalcula al ajustar la cantidad -->
-              @if (item.isAvailable && item.stock > 0 && item.quantity >= item.stock) {
-                <p class="cart-panel__max" [id]="'cart-max-' + item.productId">
-                  @if (item.quantity > item.stock) {
-                    Solo {{ item.stock === 1 ? 'queda 1 ud.' : 'quedan ' + item.stock + ' uds.' }} Pulsa − para ajustar la cantidad.
+              @if (canIncrease(item) && item.quantity >= available(item)) {
+                <p class="cart-panel__max" [id]="'cart-max-' + item.lineId">
+                  @if (item.quantity > available(item)) {
+                    Solo {{ available(item) === 1 ? 'queda 1 ud.' : 'quedan ' + available(item) + ' uds.' }} Pulsa − para ajustar la cantidad.
                   } @else {
-                    Máximo disponible: {{ item.stock }} {{ item.stock === 1 ? 'ud.' : 'uds.' }}
+                    Máximo disponible: {{ available(item) }} {{ available(item) === 1 ? 'ud.' : 'uds.' }}{{ item.productQuantity > item.quantity ? ' (contando las otras telas)' : '' }}
                   }
                 </p>
               }
@@ -124,12 +136,16 @@
           <p class="cart-panel__notice" id="cart-unavailable-notice">
             Hay productos que ya no están disponibles. Quítalos para tramitar el pedido.
           </p>
+        } @else if (hasFabricIssues$ | async) {
+          <p class="cart-panel__notice" id="cart-unavailable-notice">
+            Hay productos con una tela que ya no se puede pedir. Sigue el aviso de cada uno para tramitar el pedido.
+          </p>
         }
         <button
           type="button"
           class="cart-panel__checkout"
-          [disabled]="cart.items.length === 0 || (hasUnavailableItems$ | async)"
-          [attr.aria-describedby]="(hasUnavailableItems$ | async) ? 'cart-unavailable-notice' : null"
+          [disabled]="cart.items.length === 0 || (hasUnavailableItems$ | async) || (hasFabricIssues$ | async)"
+          [attr.aria-describedby]="(hasUnavailableItems$ | async) || (hasFabricIssues$ | async) ? 'cart-unavailable-notice' : null"
           (click)="goToCheckout()"
         >
           Tramitar pedido

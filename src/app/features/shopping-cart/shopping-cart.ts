@@ -6,6 +6,7 @@ import {
   Component,
   inject,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
 import type { Observable } from 'rxjs';
 
@@ -29,8 +30,17 @@ export class ShoppingCart {
   readonly cart$ = this.cartService.cart$;
   readonly itemCount$ = this.cartService.itemCount$;
   readonly hasUnavailableItems$ = this.cartService.hasUnavailableItems$;
+  readonly hasFabricIssues$ = this.cartService.hasFabricIssues$;
 
   isOpen = false;
+
+  constructor() {
+    // Otra pantalla (el checkout) pide abrir el panel para revisar las líneas con problemas
+    this.cartService.openRequests$.pipe(takeUntilDestroyed()).subscribe(() => {
+      this.isOpen = true;
+      this.cdr.markForCheck();
+    });
+  }
   isUpdating = false;
   errorMessage = '';
 
@@ -47,17 +57,29 @@ export class ShoppingCart {
     void this.router.navigateByUrl('/checkout');
   }
 
+  // Máximo para ESTA línea: el stock del producto menos lo que ocupan sus otras líneas (otras
+  // telas). El stock es del producto, compartido entre telas
+  available(item: CartItem): number {
+    return Math.max(item.stock - (item.productQuantity - item.quantity), 0);
+  }
+
+  // Línea que se puede pedir tal cual (producto visible y sin problemas de tela): puede subir
+  canIncrease(item: CartItem): boolean {
+    return item.isAvailable && item.fabricIssue === null && this.available(item) > 0;
+  }
+
   increase(item: CartItem): void {
     this.run(
-      this.cartService.updateQuantity(item.productId, item.quantity + 1),
+      this.cartService.updateQuantity(item.lineId, item.quantity + 1),
       'No se pudo cambiar la cantidad',
     );
   }
 
-  // Si la cantidad supera el stock (el admin lo bajó después), "−" la deja directamente en el
-  // máximo disponible; si no, quita una unidad. Con stock 0 no hay "−" (solo "Quitar")
+  // Si la cantidad supera lo disponible para la línea (el admin bajó el stock, u otras telas del
+  // mismo producto lo ocupan), "−" la deja directamente en ese máximo; si no, quita una unidad.
+  // Sin nada disponible no hay "−" (solo "Quitar")
   decreaseTarget(item: CartItem): number {
-    return Math.min(item.quantity - 1, item.stock);
+    return Math.min(item.quantity - 1, this.available(item));
   }
 
   decrease(item: CartItem): void {
@@ -68,14 +90,14 @@ export class ShoppingCart {
     }
 
     this.run(
-      this.cartService.updateQuantity(item.productId, quantity),
+      this.cartService.updateQuantity(item.lineId, quantity),
       'No se pudo cambiar la cantidad',
     );
   }
 
   remove(item: CartItem): void {
     this.run(
-      this.cartService.removeItem(item.productId),
+      this.cartService.removeItem(item.lineId),
       'No se pudo quitar el producto',
     );
   }

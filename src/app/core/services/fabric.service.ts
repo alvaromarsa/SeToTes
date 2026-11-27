@@ -34,6 +34,17 @@ export class FabricService {
       return;
     }
 
+    this.fetch();
+  }
+
+  // Volver a intentarlo tras un error de carga (botón «Reintentar» del selector de telas)
+  retry(): void {
+    if (this.statusState() === 'error') {
+      this.fetch();
+    }
+  }
+
+  private fetch(): void {
     this.statusState.set('loading');
 
     this.http

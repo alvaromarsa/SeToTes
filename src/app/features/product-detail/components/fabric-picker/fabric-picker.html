@@ -1,0 +1,48 @@
+@switch (status()) {
+  @case ('error') {
+    <div class="fabric-picker__problem" role="alert">
+      <p>No se pudieron cargar las telas.</p>
+      <button class="fabric-picker__retry" type="button" (click)="retry()">Reintentar</button>
+    </div>
+  }
+  @case ('loaded') {
+    <!-- Sin telas activas: no se muestra nada (el producto se compra sin tela) -->
+    @if (fabrics().length > 0) {
+      <fieldset
+        #group
+        class="fabric-picker"
+        [attr.aria-describedby]="showError() ? 'fabric-error' : null"
+        [attr.aria-invalid]="showError() ? 'true' : null"
+      >
+        <legend class="fabric-picker__legend">Tela</legend>
+        <div class="fabric-picker__options">
+          @for (fabric of fabrics(); track fabric.id) {
+            <label class="fabric-picker__option" [title]="fabric.name">
+              <input
+                class="fabric-picker__radio"
+                type="radio"
+                name="fabric"
+                [value]="fabric.id"
+                [checked]="fabric.id === selected()"
+                (change)="select(fabric.id)"
+              >
+              <!-- La foto es decorativa: el nombre de la tela es el texto del radio -->
+              <img class="fabric-picker__swatch" [src]="fabric.imageUrl" alt="" width="48" height="48" loading="lazy">
+              <span class="sr-only">{{ fabric.name }}</span>
+            </label>
+          }
+        </div>
+        <!-- Nombre visible de la elegida (no solo la foto o el color) -->
+        <p class="fabric-picker__chosen" aria-live="polite">
+          {{ selectedName() ? 'Tela elegida: ' + selectedName() : 'Elige una tela.' }}
+        </p>
+        @if (showError()) {
+          <p class="fabric-picker__error" id="fabric-error" role="alert">Elige una tela para añadirlo al carrito.</p>
+        }
+      </fieldset>
+    }
+  }
+  @default {
+    <p class="fabric-picker__loading" role="status">Cargando telas…</p>
+  }
+}

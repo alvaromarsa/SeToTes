@@ -55,10 +55,14 @@
     }
 
     <ul class="order-detail-items">
-      @for (item of order.items; track item.productId) {
+      <!-- $index y no productId: el mismo producto puede ir en varias líneas (una por tela) -->
+      @for (item of order.items; track $index) {
         <li>
           <div>
             <strong>{{ item.name }}</strong>
+            @if (item.fabricName) {
+              <span>Tela: {{ item.fabricName }}</span>
+            }
             <span>
               {{ item.quantity }} × {{ item.unitPrice | currency: 'EUR' : 'symbol' : '1.2-2' }}
             </span>

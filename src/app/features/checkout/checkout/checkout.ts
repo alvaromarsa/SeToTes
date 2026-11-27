@@ -47,6 +47,7 @@ export class Checkout implements OnInit {
   readonly formUtils = FormUtils;
   readonly cart$ = this.cartService.cart$;
   readonly hasUnavailableItems$ = this.cartService.hasUnavailableItems$;
+  readonly hasFabricIssues$ = this.cartService.hasFabricIssues$;
 
   readonly checkoutForm = this.fb.nonNullable.group({
     fullName: ['', [Validators.required]],
@@ -77,6 +78,11 @@ export class Checkout implements OnInit {
         });
       }
     });
+  }
+
+  // El carrito es un panel de la navbar: se abre para revisar las líneas con problemas
+  openCart(): void {
+    this.cartService.requestOpen();
   }
 
   // Explica al lector de pantalla por qué el botón está desactivado

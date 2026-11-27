@@ -122,7 +122,8 @@
   color: #111827;
 }
 
-.product-card__meta button {
+.product-card__meta button,
+.product-card__choose {
   border: none;
   border-radius: 999px;
   background: #111827;
@@ -130,6 +131,17 @@
   padding: 0.7rem 1rem;
   font-weight: 600;
   cursor: pointer;
+}
+
+/* «Elegir tela»: enlace con el aspecto del botón «Comprar» */
+.product-card__choose {
+  display: inline-flex;
+  text-decoration: none;
+}
+
+.product-card__choose:focus-visible {
+  outline: 3px solid #111827;
+  outline-offset: 2px;
 }
 
 .feature__error {

@@ -120,8 +120,17 @@
               <p class="availability availability--{{ availability.tone }}">{{ availability.label }}</p>
             }
 
+            <!-- Tela (si el producto la ofrece): cerca del botón de añadir -->
+            @if (product.allowsFabric && product.stock > 0) {
+              <app-fabric-picker
+                [selected]="selectedFabricId"
+                (selectedChange)="onFabricChange($event)"
+                [showError]="showFabricError"
+              />
+            }
+
             <div class="purchase">
-              @if (product.stock > 0) {
+              @if (availableToAdd > 0) {
                 <div class="purchase__quantity">
                   <label for="quantity">Cantidad</label>
                   <select id="quantity" [formControl]="quantityControl">
@@ -135,12 +144,18 @@
               <button
                 class="purchase__button"
                 type="button"
-                [disabled]="isAdding || product.stock === 0"
+                [disabled]="isAdding || availableToAdd === 0 || fabricsPending(product)"
+                [attr.aria-describedby]="product.stock > 0 && availableToAdd === 0 ? 'purchase-all-in-cart' : null"
                 (click)="addToCart()"
               >
                 {{ product.stock === 0 ? 'Agotado' : (isAdding ? 'Añadiendo…' : 'Añadir al carrito') }}
               </button>
             </div>
+
+            <!-- Todo el stock ya está en el carrito (sumando todas las telas) -->
+            @if (product.stock > 0 && availableToAdd === 0) {
+              <p class="purchase__error" id="purchase-all-in-cart">Ya tienes en el carrito todas las unidades disponibles.</p>
+            }
 
             @if (addErrorMessage) {
               <p class="purchase__error" role="alert">{{ addErrorMessage }}</p>

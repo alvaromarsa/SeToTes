@@ -228,7 +228,12 @@ export class Catalog {
     return this.categoryService.placeholderTone(product.category);
   }
 
+  // Solo productos SIN telas: los que las ofrecen llevan a su detalle («Elegir tela»)
   addToCart(product: Product): void {
+    if (product.allowsFabric) {
+      return;
+    }
+
     this.errorMessage.set('');
 
     this.cartService.addItem(product.id).subscribe({

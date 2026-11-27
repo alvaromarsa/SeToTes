@@ -7,6 +7,7 @@ import {
   DestroyRef,
   ElementRef,
   inject,
+  Injector,
   OnDestroy,
   OnInit,
   viewChild,
@@ -19,13 +20,17 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { catchError, map, Observable, of, switchMap, tap } from 'rxjs';
 
 import { categoryPath } from '@core/config/categories.config';
+import type { CartItem } from '@core/models/cart.models';
 import { CartService } from '@core/services/cart.service';
 import { CategoryService } from '@core/services/category.service';
 import { getErrorMessage } from '@core/utils/http-error-message';
 import { loginUrlTree } from '@core/utils/return-url';
 import { type BreadcrumbItem, Breadcrumbs } from '@shared/components/breadcrumbs/breadcrumbs';
 import { ImageLightbox, type LightboxImage } from '@shared/components/image-lightbox/image-lightbox';
+import { FabricService } from '@core/services/fabric.service';
+import { FabricPicker } from './components/fabric-picker/fabric-picker';
 import { ShippingInfo } from '@shared/components/shipping-info/shipping-info';
+import { focusAfterRender } from '@shared/utils/focus-after-render';
 import { DetailedProduct, ProductService } from '@core/services/product.service';
 
 type LoadResult =
@@ -42,7 +47,7 @@ const MAX_QUANTITY = 99;
 
 @Component({
   selector: 'app-product-detail',
-  imports: [Breadcrumbs, CurrencyPipe, ImageLightbox, ReactiveFormsModule, RouterLink, ShippingInfo],
+  imports: [Breadcrumbs, CurrencyPipe, FabricPicker, ImageLightbox, ReactiveFormsModule, RouterLink, ShippingInfo],
   templateUrl: './product-detail.html',
   styleUrl: './product-detail.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -57,11 +62,14 @@ export class ProductDetail implements OnInit, OnDestroy {
   private readonly destroyRef = inject(DestroyRef);
   private readonly cdr = inject(ChangeDetectorRef);
   private readonly fb = inject(FormBuilder);
+  private readonly injector = inject(Injector);
 
   private readonly galleryTrack = viewChild<ElementRef<HTMLElement>>('galleryTrack');
   private readonly thumbnails = viewChildren<ElementRef<HTMLButtonElement>>('thumbnail');
   // Botón de cada foto de la pista (abre el visor)
   private readonly slides = viewChildren<ElementRef<HTMLButtonElement>>('slide');
+  private readonly fabricPicker = viewChild(FabricPicker);
+  private readonly fabricService = inject(FabricService);
 
   // Ninguna otra ruta fija su título: al salir se restaura el original
   private readonly originalTitle = this.titleService.getTitle();
@@ -77,12 +85,26 @@ export class ProductDetail implements OnInit, OnDestroy {
   lightboxImages: LightboxImage[] = [];
   activeImageIndex = 0;
   quantityOptions: number[] = [];
+  // Unidades de este producto que ya hay en el carrito, en TODAS sus telas (el stock es compartido)
+  inCart = 0;
+  private cartItems: CartItem[] = [];
+  // Tela elegida (si el producto ofrece telas) y si hay que avisar de que falta
+  selectedFabricId: number | null = null;
+  showFabricError = false;
   isAdding = false;
   addErrorMessage = '';
   addSuccessMessage = '';
 
   ngOnInit(): void {
     this.categoryService.load();
+
+    // Unidades de este producto en el carrito (todas sus telas): limitan la cantidad que se puede añadir
+    this.cartService.cart$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((cart) => {
+      this.cartItems = cart.items;
+      this.inCart = this.cartQuantityOf(this.product?.id);
+      this.updateQuantityOptions();
+      this.cdr.markForCheck();
+    });
 
     // paramMap (no snapshot): el componente se reutiliza al ir de un producto a otro
     this.route.paramMap
@@ -99,6 +121,9 @@ export class ProductDetail implements OnInit, OnDestroy {
         this.viewState = result.state;
         this.product = result.state === 'loaded' ? result.product : null;
         this.lightboxImages = this.buildLightboxImages(this.product);
+        this.selectedFabricId = null;
+        this.showFabricError = false;
+        this.inCart = this.cartQuantityOf(this.product?.id);
         this.resetPurchase();
 
         if (result.state === 'loaded') {
@@ -180,25 +205,58 @@ export class ProductDetail implements OnInit, OnDestroy {
     this.selectImage(this.activeImageIndex + offset, fromThumbnails ? 'thumbnail' : 'slide');
   }
 
+  // El producto ofrece telas y hay alguna activa: elegir una es obligatorio
+  needsFabric(product: DetailedProduct): boolean {
+    return product.allowsFabric && this.fabricService.status() === 'loaded' && this.fabricService.fabrics().length > 0;
+  }
+
+  // Aún no se sabe si hay telas (cargando o con error): no se puede añadir todavía
+  fabricsPending(product: DetailedProduct): boolean {
+    return product.allowsFabric && this.fabricService.status() !== 'loaded';
+  }
+
+  // Unidades que aún se pueden añadir: el stock menos lo que ya hay en el carrito (todas las telas)
+  get availableToAdd(): number {
+    return Math.max((this.product?.stock ?? 0) - this.inCart, 0);
+  }
+
+  onFabricChange(fabricId: number | null): void {
+    this.selectedFabricId = fabricId;
+    this.showFabricError = false;
+  }
+
   addToCart(): void {
     const product = this.product;
 
-    if (!product || product.stock === 0 || this.isAdding) {
+    if (!product || this.availableToAdd === 0 || this.isAdding || this.fabricsPending(product)) {
+      return;
+    }
+
+    const needsFabric = this.needsFabric(product);
+
+    // Sin tela elegida: error en el grupo y foco en él (no se llama al servidor)
+    if (needsFabric && this.selectedFabricId === null) {
+      this.showFabricError = true;
+      this.addSuccessMessage = '';
+      focusAfterRender(this.injector, () => {
+        this.fabricPicker()?.focusGroup();
+        return null;
+      });
       return;
     }
 
     const quantity = this.quantityControl.value;
+    const fabricId = needsFabric ? this.selectedFabricId : null;
 
     this.isAdding = true;
     this.addErrorMessage = '';
     this.addSuccessMessage = '';
 
-    this.cartService.addItem(product.id, quantity).subscribe({
+    this.cartService.addItem(product.id, quantity, fabricId).subscribe({
       next: () => {
-        this.addSuccessMessage =
-          quantity === 1
-            ? 'Se ha añadido 1 unidad al carrito.'
-            : `Se han añadido ${quantity} unidades al carrito.`;
+        const fabricName = this.fabricService.fabrics().find((fabric) => fabric.id === fabricId)?.name;
+        const units = quantity === 1 ? 'Se ha añadido 1 unidad' : `Se han añadido ${quantity} unidades`;
+        this.addSuccessMessage = `${units}${fabricName ? ` en tela ${fabricName}` : ''} al carrito.`;
         this.isAdding = false;
         this.cdr.markForCheck();
       },
@@ -216,6 +274,12 @@ export class ProductDetail implements OnInit, OnDestroy {
         this.cdr.markForCheck();
       },
     });
+  }
+
+  private cartQuantityOf(productId: number | undefined): number {
+    return this.cartItems
+      .filter((item) => item.productId === productId)
+      .reduce((sum, item) => sum + item.quantity, 0);
   }
 
   // Mismo alt que la foto de la pista: «<nombre>, foto N de M»
@@ -249,10 +313,20 @@ export class ProductDetail implements OnInit, OnDestroy {
     );
   }
 
-  private resetPurchase(): void {
-    const maxQuantity = Math.min(this.product?.stock ?? 0, MAX_QUANTITY);
+  // Opciones de cantidad: hasta lo que aún se puede añadir (stock menos lo que ya hay en el
+  // carrito, en todas las telas) y como mucho MAX_QUANTITY
+  private updateQuantityOptions(): void {
+    const maxQuantity = Math.min(this.availableToAdd, MAX_QUANTITY);
 
     this.quantityOptions = Array.from({ length: maxQuantity }, (_, index) => index + 1);
+
+    if (this.quantityControl.value > maxQuantity) {
+      this.quantityControl.setValue(Math.max(maxQuantity, 1));
+    }
+  }
+
+  private resetPurchase(): void {
+    this.updateQuantityOptions();
     this.quantityControl.setValue(1);
     this.activeImageIndex = 0;
     this.isAdding = false;

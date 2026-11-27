@@ -29,7 +29,8 @@
           </div>
 
           <div class="checkout-items">
-            @for (item of cart.items; track item.productId) {
+            <!-- Una línea por producto y tela: el mismo producto puede salir dos veces -->
+            @for (item of cart.items; track item.lineId) {
               <article class="checkout-item">
                 <!-- Solo información (sin enlace). alt vacío: el nombre ya va al lado como texto -->
                 @if (item.mainImage; as mainImage) {
@@ -45,6 +46,12 @@
                       <span class="checkout-item__unavailable">No disponible</span>
                     }
                     <p>Color: {{ item.color || 'Sin especificar' }}</p>
+                    @if (item.fabric; as fabric) {
+                      <p>Tela: {{ fabric.name }}</p>
+                    }
+                    @if (item.fabricIssueMessage) {
+                      <p class="checkout-error">{{ item.fabricIssueMessage }}</p>
+                    }
                   </div>
                   <div class="checkout-item__meta">
                     <span>Cantidad: {{ item.quantity }}</span>
@@ -157,6 +164,15 @@
                 Hay productos en tu carrito que ya no están disponibles. Quítalos desde el carrito para
                 realizar el pedido.
               </p>
+            } @else if (hasFabricIssues$ | async) {
+              <!-- Tela desactivada, que ya no se ofrece o que ahora es obligatoria: se arregla en el carrito -->
+              <p class="checkout-error" id="checkout-unavailable-notice">
+                Hay productos con una tela que ya no se puede pedir (el motivo está en cada uno). Quítalos
+                y vuelve a añadirlos con otra tela para realizar el pedido.
+                <button class="ml-1 underline underline-offset-3 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[#111827]" type="button" (click)="openCart()">
+                  Revisar el carrito
+                </button>
+              </p>
             }
 
             <button
@@ -164,9 +180,9 @@
               class="checkout-submit"
               type="submit"
               [disabled]="
-                isSubmitting || cart.items.length === 0 || checkoutForm.controls.acceptTerms.invalid || (hasUnavailableItems$ | async)
+                isSubmitting || cart.items.length === 0 || checkoutForm.controls.acceptTerms.invalid || (hasUnavailableItems$ | async) || (hasFabricIssues$ | async)
               "
-              [attr.aria-describedby]="submitDescribedBy((hasUnavailableItems$ | async) === true)"
+              [attr.aria-describedby]="submitDescribedBy((hasUnavailableItems$ | async) === true || (hasFabricIssues$ | async) === true)"
             >
               {{ isSubmitting ? 'Creando pedido…' : 'Realizar pedido' }}
             </button>

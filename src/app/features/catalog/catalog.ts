@@ -8,6 +8,7 @@ import { catchError, distinctUntilChanged, EMPTY, map, of, switchMap, tap } from
 import { categoryAllPath, categoryPath, isValidCategorySlug } from '@core/config/categories.config';
 import { CartService } from '@core/services/cart.service';
 import { CategoryService } from '@core/services/category.service';
+import { FabricService } from '@core/services/fabric.service';
 import { getErrorMessage } from '@core/utils/http-error-message';
 import { loginUrlTree } from '@core/utils/return-url';
 import { Product, ProductService } from '@core/services/product.service';
@@ -39,6 +40,7 @@ export class Catalog {
   private readonly categoryService = inject(CategoryService);
   private readonly cartService = inject(CartService);
   private readonly router = inject(Router);
+  private readonly fabricService = inject(FabricService);
 
   readonly categoryPath = categoryPath;
   // «No encontrada» ofrece solo las de primer nivel (las mismas que la navbar)
@@ -165,6 +167,8 @@ export class Catalog {
 
   constructor() {
     this.categoryService.load();
+    // Para saber si un producto con telas se compra sin elegir (ninguna activa) o hay que ir al detalle
+    this.fabricService.load();
 
     // Dirección antigua (la categoría se renombró): a la actual, SUSTITUYENDO la entrada del
     // historial (replaceUrl), para que «atrás» no vuelva a la antigua y redirija otra vez. También
@@ -228,9 +232,20 @@ export class Catalog {
     return this.categoryService.placeholderTone(product.category);
   }
 
-  // Solo productos SIN telas: los que las ofrecen llevan a su detalle («Elegir tela»)
+  // ¿Hay que elegir tela en el detalle antes de comprar? Sí si el producto ofrece telas, SALVO
+  // que ya se sepa que no hay ninguna activa (entonces se compra sin tela, con «Comprar»). Mientras
+  // la lista carga o si su carga falló, ante la duda, «Elegir tela» (añadirlo aquí podría dar 400)
+  needsFabricChoice(product: Product): boolean {
+    if (!product.allowsFabric) {
+      return false;
+    }
+
+    return !(this.fabricService.status() === 'loaded' && this.fabricService.fabrics().length === 0);
+  }
+
+  // Solo productos que se pueden comprar sin tela: los demás llevan a su detalle («Elegir tela»)
   addToCart(product: Product): void {
-    if (product.allowsFabric) {
+    if (this.needsFabricChoice(product)) {
       return;
     }
 

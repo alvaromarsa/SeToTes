@@ -17,12 +17,14 @@ Tienda online de tote bags, neceseres, fundas y telas. Aplicación completa con 
 - Registro e inicio de sesión. Contraseñas con hash argon2.
 - Perfil de usuario editable (nombre, teléfono, email, dirección, ciudad y código postal).
 - Carrito guardado en la base de datos: añadir productos, cambiar cantidades y quitarlos, con comprobación de stock.
+- Telas: en los productos que lo permiten, el cliente elige la tela (círculos con la foto); el mismo producto en dos telas son dos líneas del carrito y la tela queda guardada en el pedido.
 - Checkout con datos de envío y gastos de envío fijos.
 - Historial de pedidos y detalle de cada pedido.
 - Portada con «Novedades»: los 4 productos más recientes de la tienda.
 
 **Administración** (rol `admin`)
-- Crear y editar productos (nombre, precio, stock, color y categoría o subcategoría).
+- Crear y editar productos (nombre, precio, stock, color, categoría o subcategoría y «Se puede elegir tela»).
+- Telas (`/adminpanel/fabrics`): crear con foto, renombrar, cambiar la foto, activar o desactivar, reordenar y borrar (solo si no están en ningún carrito).
 - Crear, renombrar y borrar categorías y subcategorías (`/adminpanel/categories`): los cambios aparecen al momento en la navbar, el catálogo y el formulario de productos. Al renombrar, la URL cambia y la antigua sigue llevando a la nueva; solo se borran categorías sin productos ni subcategorías. Crear la primera subcategoría de una categoría con productos los mueve a ella (con confirmación).
 - Listado de todos los pedidos con filtro por estado, y detalle con datos del cliente y del envío.
 - Cambio de estado de los pedidos según transiciones permitidas. Al cancelar un pedido se devuelve el stock.
@@ -172,7 +174,7 @@ Los imports del frontend usan los alias `@core/*`, `@features/*` y `@shared/*`.
 ## Decisiones técnicas
 
 ### Transacciones con bloqueo de filas
-Crear un pedido es una sola transacción (`BEGIN`/`COMMIT`/`ROLLBACK` sobre un cliente del pool, liberado en `finally`). Las líneas del carrito y sus productos se bloquean con `SELECT … FOR UPDATE OF ci, p`, en orden por id de producto, antes de comprobar el stock. Así dos compras simultáneas del último artículo no pueden venderlo dos veces. Dentro de la misma transacción se crea el pedido, se copian las líneas, se descuenta el stock y se vacía el carrito. El cambio de estado de un pedido en administración también bloquea el pedido con `FOR UPDATE` y, si se cancela, devuelve el stock en la misma transacción.
+Crear un pedido es una sola transacción (`BEGIN`/`COMMIT`/`ROLLBACK` sobre un cliente del pool, liberado en `finally`). Las líneas del carrito y sus productos se bloquean con `SELECT … FOR UPDATE OF ci, p`, en orden por id de producto, antes de comprobar el stock. El stock se comprueba y se descuenta agrupado por producto (un producto puede estar en varias líneas, una por tela). Así dos compras simultáneas del último artículo no pueden venderlo dos veces. Dentro de la misma transacción se crea el pedido, se copian las líneas, se descuenta el stock y se vacía el carrito. El cambio de estado de un pedido en administración también bloquea el pedido con `FOR UPDATE` y, si se cancela, devuelve el stock en la misma transacción.
 
 ### Precios calculados en el servidor
 El cliente solo envía ids de producto, cantidades y datos de envío; nunca precios. Subtotal, gastos de envío y total se calculan en SQL a partir de la tabla `products`, con columnas `numeric`. Cada línea de pedido guarda el nombre y el precio unitario del momento de la compra, de modo que el pedido no cambia si después se edita el producto.
@@ -276,6 +278,63 @@ Las categorías pueden tener subcategorías de **un solo nivel** (categoría →
   5. Push (despliegue).
 
   El backend anterior funciona con la columna añadida. El nuevo SIN ella sigue sirviendo el catálogo, pero `?sort=newest` da `500` y la portada se queda sin «Novedades»: por eso la migración va primero.
+
+### Telas
+Algunos productos se venden en la tela que elija el cliente. Las telas no son productos: viven en su propia tabla y se administran desde `/adminpanel/fabrics`.
+
+- **Tela:** nombre (único: «Lino», «LINO» y «lino!» chocan), una foto (se muestra en un círculo), activa o no, y orden. La foto se guarda como una sola versión WebP cuadrada de 400 px en `products/fabrics/<uuid>-swatch.webp`, dentro del prefijo `products/` que ya es público.
+- **Casilla «Se puede elegir tela»** en cada producto (desactivada por defecto). Si está marcada y hay al menos una tela activa, el cliente debe elegir una para añadirlo al carrito; si no hay ninguna activa, se compra sin tela. La tela no cambia el precio ni el stock: el stock es del producto, compartido entre telas.
+- **Detalle de producto:** selector de telas como círculos con la foto (radios nativos: se navega con las flechas), con el nombre de la elegida en texto, error si se pulsa «Añadir» sin elegir y «Cargando telas…» o «Reintentar» mientras cargan o si fallan. La cantidad máxima descuenta lo que ya hay en el carrito en todas las telas.
+- **Catálogo:** en un producto con telas, «Comprar» pasa a ser «Elegir tela» (lleva al detalle). Si ya se sabe que no hay ninguna tela activa, vuelve a «Comprar».
+- **Carrito por líneas:** el mismo producto en dos telas son dos líneas, cada una con su `lineId`. Cada línea muestra «Tela: X» con su miniatura. Una línea cuya tela se desactivó, o cuyo producto dejó de ofrecer telas (o empezó a exigirlas), muestra el motivo y solo se puede bajar o quitar; el checkout no deja pagar hasta resolverlo.
+- **Pedido:** cada línea guarda una copia del nombre de la tela, como hace con el nombre y el precio del producto. Se ve en Mis pedidos, el detalle del pedido, el admin de pedidos, la página de pago de Stripe («Tote roja — Tela: Lino») y el email de confirmación. Dos telas del mismo producto son dos líneas también en Stripe y en el email.
+- **Stock:** al pedir, se comprueba y se descuenta AGRUPANDO por producto (la suma de todas sus telas); al cancelar (cliente, admin, sesión de Stripe caducada, conciliación o pedido abandonado) se devuelve igual, agrupado.
+- **Borrar una tela:** solo si no está en ningún carrito (si no, hay que desactivarla). Los pedidos que la tienen conservan su nombre.
+
+**API**
+
+| Endpoint | Qué hace | Respuestas |
+|---|---|---|
+| `GET /api/fabrics` | Telas ACTIVAS, en orden: `{ id, name, imageUrl }`. `no-cache` + ETag, como las categorías. | `200`; `500` con `no-store` |
+| `GET /api/admin/fabrics` | Todas, también las desactivadas, con `isActive`, `position` y `cartCount` (en cuántos carritos está). | `200` |
+| `POST /api/admin/fabrics` | Crear: multipart con `name` y la foto en `photo` (JPEG, PNG o WebP, 5 MB como máximo). Nace activa y al final. | `201`; `400` nombre o foto no válidos; `409` nombre repetido; `413` foto demasiado grande; `502` almacenamiento caído |
+| `PATCH /api/admin/fabrics/:id` | `{ name?, isActive? }`: renombrar y/o activar o desactivar. | `200`; `400`; `404`; `409` nombre repetido |
+| `PUT /api/admin/fabrics/:id/photo` | Cambiar la foto (multipart, `photo`). La anterior se borra. | `200`; `400`; `404`; `502` |
+| `PUT /api/admin/fabrics/order` | `{ ids }` con TODAS las telas en el orden nuevo. | `200` con la lista; `400`; `409` si la lista ha cambiado |
+| `DELETE /api/admin/fabrics/:id` | Borrar (y su foto). | `204`; `400`; `404`; `409` «está en N carritos. Desactívala…» (+ `cartCount`) |
+| `GET /api/cart` | Líneas con `lineId`, `fabric` (`{ id, name, imageUrl, isActive }` o `null`), `productQuantity` (unidades del producto en todo el carrito) y `fabricIssue` + `fabricIssueMessage` si la línea no se puede pedir. | `200` |
+| `POST /api/cart/items` | `{ productId, quantity, fabricId? }`. La misma línea (producto + tela) suma. El stock se comprueba sumando todas las líneas del producto, con el producto bloqueado (`FOR UPDATE`). | `201`; `400` falta la tela («Elige una tela»), sobra («Este producto no se vende con tela») o no existe; `404`; `409` tela desactivada o sin stock |
+| `PATCH /api/cart/lines/:lineId` | `{ quantity }`. Bajar siempre se permite; subir exige que la línea se pueda pedir y stock para el total del producto. | `200`; `400`; `404`; `409` |
+| `DELETE /api/cart/lines/:lineId` | Quitar la línea. | `204`; `400`; `404` |
+| `PATCH`/`DELETE /api/cart/items/:productId` | Compatibilidad con la versión anterior de la web: actúan sobre la línea SIN tela del producto. | Como las de arriba |
+| `POST /api/orders` | Además de lo de siempre, revalida la tela de cada línea (obligatoria, activa y coherente con el producto) y copia `fabric_id` y `fabric_name`. | `409` con un mensaje claro si alguna línea no vale |
+| `GET /api/orders/:id`, `GET /api/admin/orders/:id` | Cada línea con `fabricName` (`null` si no tenía tela). | `200` |
+| `GET /api/products…` y admin | Cada producto con `allowsFabric`; el POST/PUT de productos lo admite (booleano; si el PUT lo omite, se conserva). | `400` si no es booleano |
+
+**Base de datos (dos migraciones, porque cambia la clave del carrito).** Requiere **PostgreSQL ≥ 15** (índice único `NULLS NOT DISTINCT`; Neon está en 18.7, local y Docker en 16.15).
+
+- `012_fabrics.sql` (solo AÑADE): tabla `fabrics`, `products.allows_fabric`, `cart_items.id` (identidad), `cart_items.fabric_id` (`ON DELETE RESTRICT`), el índice único `(user_id, product_id, fabric_id) NULLS NOT DISTINCT` («sin tela» cuenta como un valor: una sola línea sin tela por producto) y `order_items.fabric_id` (`ON DELETE SET NULL`) + `fabric_name`. La clave primaria vieja del carrito, `(user_id, product_id)`, SE QUEDA: el backend anterior hace `ON CONFLICT (user_id, product_id)` y sigue funcionando.
+- `013_cart_items_line_key.sql` (limpieza): quita esa clave vieja y pone `PRIMARY KEY (id)`. Hasta aplicarla, un mismo producto no puede estar en dos telas (la API responde 409 «Por ahora no se puede añadir este producto en otra tela»).
+
+**Orden de entrega EXACTO** (con carritos reales en producción):
+
+1. Aplicar la 012 en la BD local, regenerar `schema.sql` y commit.
+2. Aplicar la 012 en Neon.
+3. Push (despliegue del backend y el frontend nuevos en Render).
+4. Esperar a que Render termine el despliegue y la instancia anterior se apague.
+5. Aplicar la 013 en Neon.
+6. Aplicar la 013 en local, regenerar `schema.sql` (ya con la 013) y commit.
+7. Solo entonces, crear telas y marcar productos con «Se puede elegir tela».
+
+Qué pasa en cada hueco:
+
+- **Entre 2 y 3** (012 aplicada, backend anterior): todo sigue igual. Lo nuevo tiene valores por defecto o NULL, ningún producto ofrece telas y el `ON CONFLICT` del backend anterior encuentra su clave.
+- **Si el backend nuevo llegara ANTES que la 012:** el catálogo, el carrito y las telas darían `500` (las columnas y la tabla no existen). Por eso la 012 va siempre primero.
+- **Entre 3 y 5** (backend nuevo con la clave vieja): todo funciona salvo un mismo producto en dos telas, que no puede ocurrir mientras ningún producto ofrezca telas (paso 7).
+- **Si la 013 se aplicara con el backend anterior aún vivo:** su «Añadir al carrito» fallaría («there is no unique or exclusion constraint matching the ON CONFLICT specification»). Por eso se espera al paso 4.
+- **Una pestaña abierta con la versión anterior de la web** sigue funcionando: usa `/api/cart/items/:productId`, que se mantiene para la línea sin tela.
+
+**Decisiones abiertas:** cambiar de tela dentro del carrito (hoy se quita la línea y se vuelve a añadir), restringir qué telas se ofrecen en cada producto (hoy todas las activas) y precio distinto por tela (hoy la tela no cambia el precio).
 
 ### Interceptor de sesión
 Hay dos interceptores funcionales. `credentialsInterceptor` añade `withCredentials` solo a las peticiones dirigidas a la API, para que viaje la cookie. `authErrorInterceptor` detecta un `401` cuando el usuario tenía sesión (sesión caducada), limpia el estado del usuario y redirige a `/login`. Excluye el propio login, para que unas credenciales incorrectas no se traten como sesión caducada.

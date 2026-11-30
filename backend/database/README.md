@@ -96,6 +96,26 @@ Subcategorías de UN solo nivel. Requiere PostgreSQL ≥ 12 (columnas generadas 
 - `seed.sql` no cambia: las 4 categorías iniciales son de primer nivel.
 - **Orden de entrega:** aplicar la 011 en local → regenerar `schema.sql` → commit → aplicar la 011 en Neon → push. El backend anterior funciona con ella aplicada; el nuevo SIN ella no: `GET /api/categories` da 500 (falta `parent_id`).
 
+### 012_fabrics.sql
+
+Telas que el cliente puede elegir en algunos productos (paso 1 de 2: SOLO AÑADE). Requiere **PostgreSQL ≥ 15** (`NULLS NOT DISTINCT`); Neon está en 18.7 y local y Docker en 16.15.
+
+- Tabla `fabrics`: `name`, `name_key` (nombre normalizado, único), `file_key` (UUID de la foto, único), `is_active`, `position`, `created_at`.
+- `products.allows_fabric boolean NOT NULL DEFAULT false`.
+- `cart_items.id` (identidad; los carritos existentes reciben su id) y `cart_items.fabric_id` → `fabrics(id)` `ON DELETE RESTRICT` (no se borra una tela que está en algún carrito).
+- Índice único `cart_items_user_product_fabric_key (user_id, product_id, fabric_id) NULLS NOT DISTINCT`: una línea por usuario, producto y tela, y una sola SIN tela. Es el destino del `ON CONFLICT` del backend nuevo.
+- `order_items.fabric_id` (`ON DELETE SET NULL`) y `order_items.fabric_name` (copia), con `CHECK (fabric_id IS NULL OR fabric_name IS NOT NULL)`.
+- La clave primaria vieja de `cart_items`, `(user_id, product_id)`, se queda: el backend anterior hace `ON CONFLICT (user_id, product_id)` y sigue funcionando con la 012 aplicada.
+- Orden: ver la 013.
+
+### 013_cart_items_line_key.sql
+
+Telas, paso 2 de 2 (limpieza): quita la clave primaria vieja de `cart_items` y pone `PRIMARY KEY (id)`. Hasta aplicarla, un mismo producto no puede estar en dos telas (choca con la clave vieja; la API responde 409).
+
+- **NO aplicar hasta que el backend nuevo esté desplegado y la instancia anterior apagada:** sin la clave vieja, el `ON CONFLICT (user_id, product_id)` del backend anterior falla y «Añadir al carrito» daría 500.
+- **Orden de entrega de las dos:** 012 en local → regenerar `schema.sql` → commit → 012 en Neon → push → esperar a que Render termine y apague la instancia anterior → 013 en Neon → 013 en local, `schema.sql` y commit → solo entonces crear telas y marcar productos.
+- El backend nuevo funciona antes y después de la 013.
+
 No hay herramienta de migraciones ni tabla de control: hay que llevar la cuenta de cuál es la última aplicada en cada entorno.
 
 ## Regenerar `schema.sql`

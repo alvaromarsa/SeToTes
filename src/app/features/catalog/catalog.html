@@ -65,8 +65,9 @@
             <p>Disponibles: {{ product.stock }}</p>
             <div class="product-card__meta">
               <span>{{ product.price | currency: 'EUR' : 'symbol' : '1.2-2' }}</span>
-              <!-- Producto con telas: hay que elegir una en el detalle (añadirlo aquí daría un 400) -->
-              @if (product.allowsFabric && product.stock > 0) {
+              <!-- Producto con telas: hay que elegir una en el detalle (añadirlo aquí daría un 400). Si no
+                   queda ninguna tela activa, se compra sin tela: «Comprar» como siempre -->
+              @if (needsFabricChoice(product) && product.stock > 0) {
                 <a class="product-card__choose" [routerLink]="['/producto', product.id]" [attr.aria-label]="'Elegir tela de ' + product.name">
                   Elegir tela
                 </a>

@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict fMrSjwpYWhhmGVXaSneiCri3W2v1zt28zCh2ayJkN6Ind45r6Lo7dxaGjzmZpFd
+\restrict g3nLCW2KVGOONHz9aW29h1leEzGMdigHSvSuFtPdeT6hBcYcUWS9RZIeBirNiup
 
 -- Dumped from database version 16.15
 -- Dumped by pg_dump version 16.15
@@ -485,19 +485,11 @@ ALTER TABLE ONLY public.admin_audit_log
 
 
 --
--- Name: cart_items cart_items_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.cart_items
-    ADD CONSTRAINT cart_items_id_key UNIQUE (id);
-
-
---
 -- Name: cart_items cart_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.cart_items
-    ADD CONSTRAINT cart_items_pkey PRIMARY KEY (user_id, product_id);
+    ADD CONSTRAINT cart_items_pkey PRIMARY KEY (id);
 
 
 --
@@ -879,5 +871,5 @@ ALTER TABLE ONLY public.products
 -- PostgreSQL database dump complete
 --
 
-\unrestrict fMrSjwpYWhhmGVXaSneiCri3W2v1zt28zCh2ayJkN6Ind45r6Lo7dxaGjzmZpFd
+\unrestrict g3nLCW2KVGOONHz9aW29h1leEzGMdigHSvSuFtPdeT6hBcYcUWS9RZIeBirNiup
 

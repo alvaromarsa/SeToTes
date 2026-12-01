@@ -134,6 +134,16 @@ if (!/^\d+$/.test(trustProxyRaw)) {
 
 const trustProxy = Number(trustProxyRaw);
 
+// Diagnóstico TEMPORAL de TRUST_PROXY: con DEBUG_CLIENT_IP=1, GET /api/health escribe en el log
+// la IP que ve Express (middleware/client-ip-debug.js). Se quita en cuanto se ha medido.
+const debugClientIpRaw = process.env.DEBUG_CLIENT_IP?.trim() || '0';
+
+if (debugClientIpRaw !== '0' && debugClientIpRaw !== '1') {
+  throw new Error('DEBUG_CLIENT_IP debe ser 1 (activado) o 0 (desactivado)');
+}
+
+const debugClientIp = debugClientIpRaw === '1';
+
 // Entero de una variable opcional; si falta, el valor por defecto. El error nombra la
 // variable, nunca su valor.
 function readInteger(name, defaultValue, min) {
@@ -301,6 +311,7 @@ module.exports = {
   smtp,
   stripe,
   trustProxy,
+  debugClientIp,
   database,
   shutdownTimeoutMs,
   reconcile,

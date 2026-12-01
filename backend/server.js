@@ -1,10 +1,16 @@
 const app = require('./app');
 const pool = require('./db');
-const { shutdownTimeoutMs } = require('./config/env');
+const { isProduction, shutdownTimeoutMs, trustProxy } = require('./config/env');
 const { startAbandonedOrdersJob } = require('./jobs/cancel-abandoned-orders');
 const { startReconcileJob } = require('./jobs/reconcile-stripe-orders');
+const { trustProxyWarning } = require('./utils/trust-proxy');
 
 const port = Number(process.env.PORT) || 3000;
+
+const trustProxyMessage = trustProxyWarning({ isProduction, trustProxy });
+if (trustProxyMessage) {
+  console.warn(trustProxyMessage);
+}
 
 const server = app.listen(port, () => {
   console.log(`Backend disponible en http://localhost:${port}`);

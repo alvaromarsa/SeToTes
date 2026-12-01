@@ -93,6 +93,25 @@ docker build -t setotes .
 
 Las variables de entorno se configuran en la plataforma, nunca en la imagen. En Render, la ruta de healthcheck es `/api/health`, y `PORT` la pone la propia plataforma.
 
+### TRUST_PROXY
+
+Los límites de intentos (login, registro, recuperación de contraseña) cuentan por IP (`request.ip`). En Render, el backend está detrás de uno o varios proxies: la conexión llega desde el proxy y la IP del visitante viene en la cabecera `X-Forwarded-For`, a la que cada proxy añade una IP por la derecha. `TRUST_PROXY` es el número de esos proxies en los que Express confía (`app.set('trust proxy', n)`):
+
+- **0** (por defecto): ignora `X-Forwarded-For`. Detrás de un proxy, todos los visitantes tienen la IP del proxy y **comparten el mismo contador**: pocos intentos de unos bloquean a todos. Al arrancar en producción con 0, el servidor lo avisa en el log (`AVISO: TRUST_PROXY=0 en producción…`); arranca igual, porque en un servidor propio sin proxy delante 0 es lo correcto.
+- **Mayor que los proxies reales**: Express se cree IPs escritas por el propio cliente, que puede falsear `X-Forwarded-For` y saltarse el límite.
+- Nunca `true`.
+
+**Medir el valor correcto en Render** (diagnóstico temporal):
+
+1. En el panel de Render, añade `DEBUG_CLIENT_IP=1` (y deja `TRUST_PROXY` como esté). Render vuelve a desplegar.
+2. Abre `https://<tu dominio>/api/health` desde tu navegador y anota tu IP pública (la que te da tu router o cualquier web de «cuál es mi IP»).
+3. En los logs de Render busca `[debug-ip]`. Cada petición a `/api/health` escribe una línea, `[debug-ip] {"ip":"…","ips":[…],"xForwardedFor":"…"}` (solo eso: nada de cookies ni de otras cabeceras). Las comprobaciones de salud de la propia Render también escriben la suya; la tuya es la que lleva tu IP en `xForwardedFor`.
+4. En `xForwardedFor`, cuenta las posiciones desde la DERECHA hasta tu IP, incluida: ese número es `TRUST_PROXY`. Con `"TU_IP"` es 1; con `"TU_IP, 10.0.0.5"`, 2.
+5. Pon ese valor en `TRUST_PROXY` y repite el paso 2: ahora `ip` debe ser tu IP. Comprueba también que no se puede falsear: `curl -H "X-Forwarded-For: 1.2.3.4" https://<tu dominio>/api/health` debe seguir mostrando tu IP en `ip`, no `1.2.3.4` (si sale `1.2.3.4`, el valor es demasiado alto).
+6. **Quita `DEBUG_CLIENT_IP`** del panel en cuanto hayas medido. La IP es un dato personal y no debe quedarse en los logs; además, las comprobaciones de salud de Render llenarían el log. Admite solo `1` o `0`: otro valor impide arrancar.
+
+`GET /health` (sin `/api`, el que usa cron-job.org para mantener despierto el servidor) no escribe nada: el diagnóstico está solo en `/api/health`.
+
 ## Desarrollo con Docker (opcional)
 
 `docker-compose.yml` levanta PostgreSQL 16.15 y el backend en contenedores. **Solo para desarrollo local: no es una configuración de producción.** El frontend sigue con `ng serve` en la máquina.

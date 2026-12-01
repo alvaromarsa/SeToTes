@@ -1,6 +1,8 @@
 const express = require('express');
 
+const { debugClientIp } = require('../config/env');
 const pool = require('../db');
+const { createClientIpDebug } = require('../middleware/client-ip-debug');
 
 // Healthcheck para la plataforma de despliegue: sin autenticación y sin datos internos
 // (ni versiones, ni variables, ni el error concreto). Solo dice si la BD responde.
@@ -8,7 +10,8 @@ const router = express.Router();
 
 const HEALTH_TIMEOUT_MS = 2000;
 
-router.get('/', async (request, response) => {
+// Solo con DEBUG_CLIENT_IP=1: una línea [debug-ip] por petición (medir TRUST_PROXY en Render)
+router.get('/', createClientIpDebug({ enabled: debugClientIp }), async (request, response) => {
   // Nunca se cachea: cada consulta debe reflejar el estado real
   response.set('Cache-Control', 'no-store');
 

@@ -50,6 +50,13 @@ export interface UpdateProfileRequest {
   postalCode: string;
 }
 
+// PUT /api/auth/me/password. El backend responde con una cookie nueva (esta sesión sigue
+// abierta) y cierra las demás
+export interface ChangePasswordRequest {
+  currentPassword: string;
+  newPassword: string;
+}
+
 export interface UpdateProfileResponse {
   message: string;
   user: AuthUser;

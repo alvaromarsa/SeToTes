@@ -7,6 +7,13 @@ export function isAccountBlockedError(error: unknown): error is HttpErrorRespons
   return error instanceof HttpErrorResponse && error.status === 403 && error.error?.code === ACCOUNT_BLOCKED_CODE;
 }
 
+// Mismo código que WRONG_CURRENT_PASSWORD_CODE en backend/routes/auth.routes.js (cambiar la contraseña)
+export const WRONG_CURRENT_PASSWORD_CODE = 'WRONG_CURRENT_PASSWORD';
+
+export function isWrongCurrentPasswordError(error: unknown): error is HttpErrorResponse {
+  return error instanceof HttpErrorResponse && error.status === 400 && error.error?.code === WRONG_CURRENT_PASSWORD_CODE;
+}
+
 const CONNECTION_ERROR_MESSAGE =
   'No se pudo conectar con el servidor. Comprueba tu conexión e inténtalo de nuevo.';
 const SERVER_ERROR_MESSAGE = 'Ha ocurrido un error en el servidor. Inténtalo de nuevo en unos minutos.';

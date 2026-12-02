@@ -5,6 +5,7 @@ import {BehaviorSubject, tap, Observable } from 'rxjs';
 import { API_BASE_URL } from '@core/config/api.config';
 import type {
   AuthUser,
+  ChangePasswordRequest,
   CurrentUserResponse,
   LoginRequest,
   LogoutResponse,
@@ -75,6 +76,12 @@ export class AuthService {
     .pipe(
       tap((response) => this.currentUserSubject.next(response.user))
     );
+  }
+
+  // Con sesión iniciada. Contraseña actual incorrecta: 400 con code WRONG_CURRENT_PASSWORD (no 401:
+  // la sesión es válida). En el éxito llega una cookie nueva: el usuario sigue con la sesión abierta
+  changePassword(data: ChangePasswordRequest): Observable<MessageResponse> {
+    return this.http.put<MessageResponse>(`${this.apiUrl}/me/password`, data, { withCredentials: true });
   }
 
   // Siempre responde lo mismo, exista o no la cuenta

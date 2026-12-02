@@ -19,13 +19,14 @@ import type { AuthUser, UpdateProfileRequest } from '@core/models/auth.models';
 import { getErrorMessage } from '@core/utils/http-error-message';
 import { loginUrlTree } from '@core/utils/return-url';
 
+import { ChangePassword } from '@features/user-profile/components/change-password/change-password';
 import { FormUtils } from '@shared/utils/form-utils';
 import { focusAfterRender } from '@shared/utils/focus-after-render';
 
 @Component({
   selector: 'app-user-profile',
   standalone: true,
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, ChangePassword],
   templateUrl: './user-profile.html',
   styleUrl: './user-profile.css',
   changeDetection: ChangeDetectionStrategy.OnPush,

@@ -11,6 +11,7 @@ const {
 } = require('../config/constants');
 const { ACCOUNT_BLOCKED_CODE, BLOCKED_ACCOUNT_MESSAGE, requireAuth } = require('../middleware/auth');
 const {
+  changePasswordLimiter,
   forgotPasswordLimiter,
   loginLimiter,
   registerLimiter,
@@ -22,9 +23,12 @@ const { passwordResetEmail } = require('../services/email/templates/password-res
 const { clearAuthCookie } = require('../utils/auth-cookie');
 const { runInBackground } = require('../utils/background');
 const { generateResetToken, hashResetToken, isWellFormedResetToken } = require('../utils/password-reset');
-const { formatSessionUser, startSession } = require('../utils/session');
+const { formatSessionUser, sessionIssuedAtAfter, startSession } = require('../utils/session');
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Código estable para que el frontend ponga el error bajo «Contraseña actual»
+const WRONG_CURRENT_PASSWORD_CODE = 'WRONG_CURRENT_PASSWORD';
+const WRONG_CURRENT_PASSWORD_MESSAGE = 'La contraseña actual no es correcta';
 const FORGOT_PASSWORD_MESSAGE =
   'Si existe una cuenta con ese email, te hemos enviado un enlace para restablecer la contraseña. Revisa también la carpeta de spam.';
 const INVALID_RESET_LINK_MESSAGE = 'El enlace no es válido o ha caducado. Pide uno nuevo.';
@@ -234,6 +238,114 @@ router.put('/me', requireAuth, async (request, response) => {
   }
 });
 
+// Cambiar la contraseña con sesión iniciada. La contraseña actual incorrecta es un 400 y no un
+// 401: la sesión sí es válida, y un 401 haría que el frontend cerrase la sesión.
+// Cierra las DEMÁS sesiones (password_changed_at) y deja esta abierta con una cookie nueva.
+router.put('/me/password', requireAuth, changePasswordLimiter, async (request, response) => {
+  const userId = request.authenticatedUserId;
+  const { currentPassword, newPassword } = request.body ?? {};
+
+  if (typeof currentPassword !== 'string' || currentPassword === '') {
+    return response.status(400).json({ message: 'Escribe tu contraseña actual' });
+  }
+
+  if (
+    typeof newPassword !== 'string' ||
+    newPassword.length < PASSWORD_MIN_LENGTH ||
+    newPassword.length > PASSWORD_MAX_LENGTH
+  ) {
+    return response.status(400).json({
+      message: `La nueva contraseña debe tener entre ${PASSWORD_MIN_LENGTH} y ${PASSWORD_MAX_LENGTH} caracteres.`,
+    });
+  }
+
+  // Ninguna contraseña válida pasa del máximo: así no se pasan entradas enormes a argon2
+  if (currentPassword.length > PASSWORD_MAX_LENGTH) {
+    return response.status(400).json({ code: WRONG_CURRENT_PASSWORD_CODE, message: WRONG_CURRENT_PASSWORD_MESSAGE });
+  }
+
+  let user;
+  let newPasswordHash;
+
+  try {
+    const result = await pool.query(
+      'SELECT full_name, email, password_hash FROM users WHERE id = $1',
+      [userId]
+    );
+    user = result.rows[0];
+
+    // Borrado entre requireAuth y esta consulta
+    if (!user) {
+      clearAuthCookie(response);
+      return response.status(401).json({ message: 'La sesión no es válida' });
+    }
+
+    if (!(await argon2.verify(user.password_hash, currentPassword))) {
+      return response.status(400).json({ code: WRONG_CURRENT_PASSWORD_CODE, message: WRONG_CURRENT_PASSWORD_MESSAGE });
+    }
+
+    // SOLO tras verificar la actual: si no, la respuesta revelaría si una contraseña probada
+    // coincide con la actual. Verificada la actual, basta comparar los textos
+    if (newPassword === currentPassword) {
+      return response.status(400).json({ message: 'La nueva contraseña debe ser distinta de la actual' });
+    }
+
+    // argon2 es lento a propósito: fuera de la transacción para no alargarla
+    newPasswordHash = await argon2.hash(newPassword);
+  } catch (error) {
+    console.error(`Error al comprobar la contraseña (usuario ${userId}):`, error.message);
+    return response.status(500).json({ message: 'No se pudo cambiar la contraseña' });
+  }
+
+  const client = await pool.connect();
+  let changedAt;
+
+  try {
+    await client.query('BEGIN');
+
+    // password_hash = el leído: si otra sesión la cambió entre medias, no se pisa ese cambio.
+    // password_changed_at invalida en requireAuth las sesiones emitidas antes
+    const updated = await client.query(
+      `UPDATE users
+       SET password_hash = $1, password_changed_at = now()
+       WHERE id = $2 AND password_hash = $3
+       RETURNING password_changed_at`,
+      [newPasswordHash, userId, user.password_hash]
+    );
+
+    if (updated.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return response.status(409).json({
+        message: 'Tu contraseña acaba de cambiar desde otra sesión. Vuelve a iniciar sesión e inténtalo de nuevo.',
+      });
+    }
+
+    // Un enlace de recuperación pedido antes ya no debe poder cambiarla
+    await client.query(
+      'UPDATE password_reset_tokens SET used_at = now() WHERE user_id = $1 AND used_at IS NULL',
+      [userId]
+    );
+
+    await client.query('COMMIT');
+    changedAt = updated.rows[0].password_changed_at;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    console.error(`Error al cambiar la contraseña (usuario ${userId}):`, error.message);
+    return response.status(500).json({ message: 'No se pudo cambiar la contraseña' });
+  } finally {
+    client.release();
+  }
+
+  // Cookie nueva para esta sesión (la anterior ya no vale), nunca anterior al cambio
+  startSession(response, userId, { issuedAt: sessionIssuedAtAfter(changedAt) });
+  response.json({ message: 'Contraseña cambiada. Hemos cerrado tus demás sesiones.' });
+
+  sendEmailInBackground(
+    { to: user.email, ...passwordChangedEmail({ fullName: user.full_name, closedSessions: 'others' }) },
+    `aviso de contraseña cambiada (usuario ${userId})`
+  );
+});
+
 // Crea el token y envía el email. Se ejecuta en segundo plano (ver forgot-password).
 async function createPasswordReset(email) {
   const client = await pool.connect();
@@ -419,7 +531,7 @@ router.post('/reset-password', resetPasswordLimiter, async (request, response) =
   });
 
   sendEmailInBackground(
-    { to: user.email, ...passwordChangedEmail({ fullName: user.full_name }) },
+    { to: user.email, ...passwordChangedEmail({ fullName: user.full_name, closedSessions: 'all' }) },
     `aviso de contraseña cambiada (usuario ${user.user_id})`
   );
 });

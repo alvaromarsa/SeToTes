@@ -75,6 +75,8 @@ const RATE_LIMITS = {
   register: { windowMinutes: 60, max: 5 },
   forgotPassword: { windowMinutes: 15, max: 5 },
   resetPassword: { windowMinutes: 15, max: 10 },
+  // Por USUARIO (no por IP) y solo los intentos fallidos: ver changePasswordLimiter
+  changePassword: { windowMinutes: 15, max: 10 },
 };
 
 const ORDER_STATUSES = ['pending', 'paid', 'shipped', 'delivered', 'cancelled'];

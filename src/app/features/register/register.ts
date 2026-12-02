@@ -14,7 +14,7 @@ import { SessionNoticeService } from '@core/services/session-notice.service';
 import { getErrorMessage } from '@core/utils/http-error-message';
 import { FormUtils } from '@shared/utils/form-utils';
 import { focusAfterRender } from '@shared/utils/focus-after-render';
-import { passwordsMatchValidator } from '@shared/utils/password-validators';
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, passwordsMatchValidator } from '@shared/utils/password-validators';
 import { HttpErrorResponse } from '@angular/common/http';
 
 @Component({
@@ -40,7 +40,7 @@ export class Register {
     {
       fullName: ['', [Validators.required, Validators.minLength(2)]],
       email: ['', [Validators.required, Validators.email]],
-      password: ['', [Validators.required, Validators.minLength(8)]],
+      password: ['', [Validators.required, Validators.minLength(PASSWORD_MIN_LENGTH), Validators.maxLength(PASSWORD_MAX_LENGTH)]],
       confirmPassword: ['', [Validators.required]],
       phone: ['', [Validators.required, Validators.minLength(9)]],
       // Se envía con el registro: el backend exige acceptPrivacy === true y guarda privacy_accepted_at y privacy_notice_version

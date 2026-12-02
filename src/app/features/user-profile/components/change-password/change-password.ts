@@ -14,11 +14,7 @@ import { AuthService } from '@core/services/auth.service';
 import { getErrorMessage, isWrongCurrentPasswordError } from '@core/utils/http-error-message';
 import { FormUtils } from '@shared/utils/form-utils';
 import { focusAfterRender } from '@shared/utils/focus-after-render';
-import { passwordsMatchValidator } from '@shared/utils/password-validators';
-
-// Mismos límites que backend/config/constants.js (PASSWORD_MIN_LENGTH / PASSWORD_MAX_LENGTH)
-const PASSWORD_MIN_LENGTH = 8;
-const PASSWORD_MAX_LENGTH = 128;
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, passwordsMatchValidator } from '@shared/utils/password-validators';
 
 // «Cambiar contraseña» dentro del perfil (PUT /api/auth/me/password). El backend cierra las demás
 // sesiones y deja esta abierta con una cookie nueva: aquí no hay que tocar la sesión local.

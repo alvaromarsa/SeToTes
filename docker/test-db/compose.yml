@@ -1,0 +1,26 @@
+# PostgreSQL DESECHABLE solo para las pruebas del backend que usan TEST_DATABASE_URL
+# (hoy, backend/test/change-password.test.js). NO es la BD de desarrollo ni sirve para producción.
+# Solo la estructura de backend/database/schema.sql, sin datos. Los datos viven en memoria (tmpfs):
+# no hay volumen y "down" lo borra todo. La contraseña es fija y solo para pruebas.
+#
+# Desde la raíz del proyecto:
+#   docker compose -p totebag-verify -f docker/test-db/compose.yml up -d --wait
+#   (pruebas: ver README, «Pruebas del backend»)
+#   docker compose -p totebag-verify -f docker/test-db/compose.yml down -v
+services:
+  db:
+    image: postgres:16.15-bookworm
+    environment:
+      POSTGRES_DB: totebag_db
+      POSTGRES_USER: totebag
+      POSTGRES_PASSWORD: solo-para-pruebas
+    ports:
+      - "127.0.0.1:55433:5432"
+    volumes:
+      - ../../backend/database/schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U totebag -d totebag_db"]
+      interval: 2s
+      retries: 30

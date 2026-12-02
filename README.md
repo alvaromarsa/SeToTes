@@ -16,6 +16,7 @@ Tienda online de tote bags, neceseres, fundas y telas. Aplicación completa con 
 - Catálogo con una página por categoría (`/categoria/<slug>`; las URL antiguas `/bolsas`, `/neceseres`, `/fundas` y `/telas` redirigen) y subcategorías de un nivel, con página intermedia, «Ver todo» (`/categoria/<slug>/todo`) y miga de pan.
 - Registro e inicio de sesión. Contraseñas con hash argon2.
 - Perfil de usuario editable (nombre, teléfono, email, dirección, ciudad y código postal).
+- Cambiar la contraseña desde el perfil: pide la actual y cierra la sesión en los demás dispositivos (la actual sigue abierta), con un aviso por email.
 - Carrito guardado en la base de datos: añadir productos, cambiar cantidades y quitarlos, con comprobación de stock.
 - Telas: en los productos que lo permiten, el cliente elige la tela (círculos con la foto); el mismo producto en dos telas son dos líneas del carrito y la tela queda guardada en el pedido.
 - Checkout con datos de envío y gastos de envío fijos.
@@ -52,7 +53,7 @@ cp .env.example .env   # y rellena los valores reales
 npm run dev            # node --watch: se reinicia al guardar cambios
 ```
 
-Para arrancarlo sin recarga automática: `npm start`. Pruebas: `npm test` (`node --test`; hoy, las de `slugify`).
+Para arrancarlo sin recarga automática: `npm start`. Pruebas: `npm test` (ver «Pruebas del backend» más abajo).
 
 El servidor no arranca si falta `JWT_SECRET` en `backend/.env`.
 
@@ -65,6 +66,38 @@ Variables de entorno (todas en [backend/.env.example](backend/.env.example)):
 | `CORS_ORIGIN` | Orígenes permitidos por CORS, separados por comas (`https://a.com,https://b.com`). En desarrollo, si no se define, se usa `http://localhost:4200`. En producción el servidor no arranca sin ella. No se admite `*` porque las peticiones llevan credenciales. |
 | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | Conexión a PostgreSQL. |
 | `JWT_SECRET` | Secreto para firmar los JWT. Obligatorio. |
+
+### Pruebas del backend
+
+```bash
+cd backend
+npm test        # node --test "test/**/*.test.js"
+```
+
+Las pruebas nunca cargan `backend/.env`: sustituyen `config/env`, `db` y el email por versiones de prueba. Unas no necesitan base de datos (`slugify`, `TRUST_PROXY`). Las de **cambiar la contraseña** (`test/change-password.test.js`) sí: van contra un PostgreSQL de verdad y **se saltan** si no existe la variable `TEST_DATABASE_URL` (en el resumen salen como `skipped`).
+
+Para ejecutarlas, con Docker levantado, desde la raíz del proyecto:
+
+```bash
+# 1. PostgreSQL DESECHABLE: solo schema.sql, sin datos, en memoria y en 127.0.0.1:55433
+docker compose -p totebag-verify -f docker/test-db/compose.yml up -d --wait
+
+# 2. Pruebas (bash / Git Bash)
+cd backend
+TEST_DATABASE_URL=postgres://totebag:solo-para-pruebas@127.0.0.1:55433/totebag_db npm test
+cd ..
+
+# 3. Borrarlo todo (contenedor y red; los datos estaban en memoria)
+docker compose -p totebag-verify -f docker/test-db/compose.yml down -v
+```
+
+En PowerShell, el paso 2 es `$env:TEST_DATABASE_URL = 'postgres://totebag:solo-para-pruebas@127.0.0.1:55433/totebag_db'; npm test` (y después `Remove-Item Env:TEST_DATABASE_URL`).
+
+- `TEST_DATABASE_URL` debe apuntar **siempre** a esa BD desechable, nunca a la de desarrollo ni a la de producción: las pruebas crean y borran usuarios (con emails `@cambio-contrasena.test`). Por eso no está en `.env.example`: no la lee la aplicación, solo las pruebas.
+- Usa `127.0.0.1` y no `localhost` (en Windows, `localhost` puede ir a IPv6 y no llegar al contenedor).
+- El proyecto `totebag-verify` es aparte del `docker-compose.yml` de desarrollo: no toca su base de datos ni sus volúmenes.
+
+Pruebas del frontend: `ng test` (ver CLAUDE.md por el aviso de Windows con la unidad en minúscula).
 
 ### 3. Frontend (http://localhost:4200)
 
@@ -200,6 +233,22 @@ El cliente solo envía ids de producto, cantidades y datos de envío; nunca prec
 
 ### Sesión en cookie httpOnly
 Al iniciar sesión, el backend firma un JWT (HS256, 1 hora) y lo envía en la cookie `access_token` con `httpOnly`, `sameSite: 'lax'` y `secure` en producción. JavaScript no puede leer el token. El id de usuario se obtiene siempre del token, nunca del body, y las consultas de carrito y pedidos filtran por ese usuario. `requireAdmin` comprueba el rol en la base de datos en cada petición.
+
+### Cambiar la contraseña
+`PUT /api/auth/me/password` con `{ currentPassword, newPassword }`, solo con sesión iniciada (`requireAuth`; el usuario sale de la cookie). Desde la pantalla de perfil (`/user-profile`).
+
+| Respuesta | Cuándo |
+|---|---|
+| `200` `{ message }` + cookie nueva | Contraseña cambiada. |
+| `400` `{ code: 'WRONG_CURRENT_PASSWORD', message }` | La contraseña actual no es correcta. Es un 400 y no un 401: la sesión sí es válida, y un 401 haría que el frontend la cerrase. |
+| `400` `{ message }` | Falta la actual, la nueva no tiene entre 8 y 128 caracteres o es igual a la actual (esto último solo se comprueba DESPUÉS de verificar la actual, para no delatar nada). |
+| `401` | Sin sesión o sesión caducada. |
+| `409` | La contraseña cambió desde otra sesión entre medias (el `UPDATE` exige el hash leído). |
+| `429` | 10 intentos fallidos en 15 minutos de ESE usuario (cuenta por id de usuario, no por IP; los cambios correctos no cuentan). |
+
+- **Sesiones:** el cambio actualiza `users.password_changed_at` y `requireAuth` rechaza cualquier token emitido antes. Así se cierran las sesiones del resto de dispositivos sin tabla de sesiones ni migración. La de este navegador sigue abierta porque la respuesta trae una cookie nueva, con un `iat` que nunca es anterior al cambio (aunque el reloj de PostgreSQL vaya por delante del de Node).
+- En la misma transacción se gastan los enlaces de «olvidé mi contraseña» pendientes: uno pedido antes no puede deshacer el cambio.
+- **Email:** aviso «Tu contraseña ha sido cambiada» en segundo plano, después de responder. Si el SMTP falla, la contraseña ya está cambiada y el fallo solo queda en el log (con el id de usuario, sin el email).
 
 ### Máquina de estados de pedidos
 Los estados (`pending`, `paid`, `shipped`, `delivered`, `cancelled`) y sus transiciones válidas están definidos en `backend/config/constants.js`:
